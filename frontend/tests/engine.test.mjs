@@ -423,12 +423,13 @@ test('Tangtang field ends only once on a controlled dive and grants talent water
     assert.ok(events.filter(e=>e.label==='궁극기'&&e.damage).every(e=>e.time<9));
     assert.ok(events.every(e=>!e.label.startsWith('SP 반환')));
   }
-  const spouts=r=>r.rows[2].events.filter(e=>e.label==='풍랑의 주재자 · 용오름');
-  assert.equal(spouts(low).length,0);assert.equal(spouts(mid).length,6);assert.equal(spouts(high).length,6);
+  const spouts=r=>r.rows.find(row=>row.id==='field').events.filter(e=>e.label==='풍랑의 주재자 · 용오름');
+  assert.equal(spouts(low).length,0);assert.equal(spouts(mid).length,24);assert.equal(spouts(high).length,24);
   near(spouts(high)[0].ratio,spouts(mid)[0].ratio);near(spouts(high)[0].bonus-spouts(mid)[0].bonus,.2);
   assert.ok(high.rows[2].events.some(e=>e.label.includes('냉기')&&e.label.includes('폭발')));
   const noPool=simulate(m,{...p,actions:p.actions.filter(a=>a.id!=='pool')});
-  near(spouts(high)[0].ratio,2*noPool.rows.find(r=>r.id==='field').events.find(e=>e.label==='풍랑의 주재자 · 용오름').ratio);
+  assert.equal(spouts(noPool).length,12);near(spouts(high)[0].ratio,spouts(noPool)[0].ratio);
+  near(spouts(high)[2].time-spouts(high)[0].time,.26);
   const full=simulate(m,{...p,actions:p.actions.slice(0,3)});
   assert.equal(full.rows[2].events.filter(e=>e.damage).length,9);
 });
@@ -614,4 +615,56 @@ test('A reported perfect dodge preserves the next stage through its recovery and
   assert.equal(r.rows[2].events.filter(e=>e.label==='SP 회복 +7').length,1);
   assert.ok(r.rows[1].events.every(e=>!e.label.startsWith('SP 회복')));
   near(r.rows[4].spBefore,50+7+(.7+.6*.22+.29)*8);
+});
+
+test('A buffered Yvonne ultimate replaces only her own combo window and leaves the drone alive',()=>{
+  const p=base('cryo'),[y,t,x]=p.members.map(b=>b.id);p.companionBasics=false;p.charged=true;
+  p.actions=[action('ice',0,t,'battle'),action('freeze',1,y,'battle'),action('trigger',3,y,'basic'),
+    action('drone',5,y,'combo'),action('wrong',5,x,'ultimate'),action('ult',5,y,'ultimate')];
+  const run=simulate(m,p);
+  assert.deepEqual(run.rows.map(r=>r.valid),[true,true,true,true,false,true]);
+  near(run.rows[3].duration,0);assert.equal(run.rows[3].events.filter(e=>e.label==='에너지 방출').length,4);
+  p.charged=false;
+  const denied=simulate(m,p);assert.match(denied.rows.at(-1).reason,/에너지 부족/);
+  assert.ok(denied.rows[3].duration>.6);
+});
+
+test('Xaihi grants cold amp on frame 58 after the cinematic releases the skill buttons',()=>{
+  const p=base('cryo'),[,,x]=p.members.map(b=>b.id);p.companionBasics=false;p.charged=true;
+  p.actions=[action('amp',0,x,'ultimate')];
+  const r=simulate(m,p).rows[0];
+  near(r.events.find(e=>e.label==='냉기·자연 증폭').time,58/30);
+  assert.ok(r.duration<58/30);
+});
+
+test('Precombat food adds flat ATK before attribute scaling and expires for its wearer',()=>{
+  const p=base('cryo'),[y]=p.members.map(b=>b.id);p.companionBasics=false;p.duration=305;
+  p.actions=[action('first',0,y,'basic'),action('last',300,y,'basic')];
+  const hits=()=>simulate(m,p).rows.map(r=>r.events.find(e=>e.damage));
+  const plain=hits();p.members[0].precombatFood='item_corp3_animal_1';const fed=hits();
+  near(fed[0].attack-plain[0].attack,180*sheet(m,p.members[0]).attributeScale);
+  near(fed[0].crit-plain[0].crit,m.rules.precombatFoods.item_corp3_animal_1.critRate);
+  near(fed[1].damage,plain[1].damage);
+});
+
+test('A seeded fight uses real critical branches with repeatable per-hit outcomes',()=>{
+  const p=base('cryo'),y=p.driver;p.companionBasics=false;p.actions=[action('chain',0,y,'chain')];
+  const first=simulate(m,p,{criticalSeed:0}).log.filter(e=>e.damage);
+  assert.deepEqual(first,simulate(m,p,{criticalSeed:0}).log.filter(e=>e.damage));
+  const analytic=simulate(m,p,{diagnoseHits:true}).log.filter(e=>e.damage);
+  for(const [i,e] of first.entries())assert.ok(Object.values(analytic[i].outcomes).some(v=>Math.abs(v-e.damage)<1e-7));
+  assert.notEqual(simulate(m,p,{criticalSeed:1}).total,simulate(m,p,{criticalSeed:2}).total);
+});
+
+test('World time pauses waterspouts and the Corrosion resistance ramp through ally cinematics',()=>{
+  const p=base('cryo'),[,t,,g]=p.members.map(b=>b.id);p.companionBasics=false;p.charged=true;
+  p.actions=[action('ice',0,t,'battle'),action('corrode',2,g,'ultimate'),action('field',4.1,t,'ultimate')];
+  const r=simulate(m,p);
+  assert.ok(r.rows.every(a=>a.valid));
+  const spout=r.rows[0].events.filter(e=>e.label==='용오름');
+  assert.equal(spout.length,12);
+  assert.ok(spout.some(e=>e.time<2)&&spout.some(e=>e.time>6.86));
+  assert.ok(spout.every(e=>e.time<2||e.time>=3.7667&&e.time<4.1||e.time>=6.8667-1e-5));
+  const field=r.rows[2].events.filter(e=>e.damage);
+  near(field[0].resistance,-3.6);near(field[2].resistance,-4.44);
 });

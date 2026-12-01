@@ -10,6 +10,13 @@
     {"id":"chr_0011_seraph","level":90,"ranks":{"basic":1,"battle":12,"combo":9,"ultimate":12},"potential":5,"weapon":"wpn_funnel_0013","weaponLevel":90,"weaponPotential":0,"gear":["item_equip_t4_parts_wuling01_body_02","item_equip_t4_parts_wuling00_hand_03","item_equip_t4_suit_atb01_edc_06","item_equip_t4_suit_atb01_edc_06"],"forge":[{"1":3,"2":3},{"1":3,"2":3,"3":3},{"1":3,"3":3},{"1":3,"3":3}],"weaponSkillRanks":{"sk_wpn_funnel_0013":4,"wpn_attr_wisd_high":6,"wpn_sp_attr_heal_high":4}},
     {"id":"chr_0013_aglina","level":90,"ranks":{"basic":1,"battle":9,"combo":9,"ultimate":10},"potential":0,"weapon":"wpn_funnel_0005","weaponLevel":90,"weaponPotential":5,"gear":["item_equip_t4_parts_wuling01_body_02","item_equip_t4_suit_usp02_hand_01","item_equip_t4_suit_usp02_edc_03","item_equip_t4_suit_usp02_edc_03"],"forge":[{"1":3,"2":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3}],"weaponSkillRanks":{"sk_wpn_funnel_0005":9,"wpn_attr_wisd_mid":4,"wpn_sp_attr_atk_mid":3}}
   ],
+  "inferredPrecombatFood": {"item":"item_corp3_animal_1","operators":["yvonne","tangtang"]},
+  "openingFoodChecks": [
+    {"actor":"yvonne","actionId":5,"label":"강력한 일격","conditional":"ordinary","observed":6310},
+    {"actor":"tangtang","actionId":7,"label":"일반 공격 1단","conditional":"critical","observed":4123},
+    {"actor":"tangtang","actionId":7,"label":"강력한 일격","conditional":"ordinary","observed":6033},
+    {"actor":"tangtang","actionId":11,"label":"연계 스킬","conditional":"ordinary","observed":19306}
+  ],
   "observedSkillHits": {
     "yvonne": {"attack5":{"count":2,"damage":16064},"attack1":{"count":1,"damage":3185},"normal_skill":{"count":1,"damage":26110},"ultimate_skill":{"count":83,"damage":1492223}},
     "tangtang": {"attack1":{"count":3,"damage":20531},"attack2":{"count":6,"damage":21127},"attack3":{"count":18,"damage":27218},"attack4":{"count":4,"damage":8313},"attack5":{"count":1,"damage":6033},"combo_skill":{"count":1,"damage":19306},"normal_skill":{"count":35,"damage":376704},"ultimate_skill":{"count":9,"damage":216260}},

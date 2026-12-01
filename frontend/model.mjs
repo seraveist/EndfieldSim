@@ -130,7 +130,7 @@ export function sheet(m,b){
   }
   const attributeScale=1+Math.floor(attrs[o.mainAttrType])*.005+Math.floor(attrs[o.subAttrType])*.002;
   const attack=attrs[2]*attributeScale;
-  return {attack,attackPerPct:baseAttack*attributeScale,attrs,activeSets,warnings,slots};
+  return {attack,attributeScale,attackPerPct:baseAttack*attributeScale,attrs,activeSets,warnings,slots};
 }
 export const rankData=(o,b,kind)=>skillRow(o.skills[o.pilot.skills[kind].id],b.ranks[kind]);
 export function duration(o,kind){

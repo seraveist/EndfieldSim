@@ -1,4 +1,10 @@
 {
+  "yvonneComboUltimateCasts": [
+    {"report":"3d88af8bbbf2","boss":"eny_0051_rodin","comboStartMs":19692,"comboEndMs":19692,"ultimateStartMs":19692},
+    {"report":"f1cfed09729b","boss":"eny_0051_rodin","comboStartMs":19085,"comboEndMs":19085,"ultimateStartMs":19085},
+    {"report":"cddbdb30db30","boss":"eny_0051_rodin","comboStartMs":29600,"comboEndMs":29892,"ultimateStartMs":29892},
+    {"report":"1109842f5a02","boss":"eny_0082_hsbear","comboStartMs":39061,"comboEndMs":41302,"ultimateStartMs":41302}
+  ],
   "secondClear": {
     "source": "https://zmdlogs.com/battle/btl_upload_f8d0374a0b39",
     "target": "eny_0051_rodin",

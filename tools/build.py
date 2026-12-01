@@ -19,7 +19,7 @@ TABLES = """CharacterTable CharacterPotentialTable PotentialTalentEffectTable Ch
 CharTypeTable CharProfessionTable WeaponBasicTable WeaponUpgradeTemplateTable
 WeaponBreakThroughTemplateTable WeaponTalentTemplateTable GemTagKeyToWeaponTable
 GemTable GemTagIdTable GemPresetTable GemEnhanceTable EquipTable EquipSuitTable
-SkillPatchTable ItemTable AttributeMetaTable AttributeShowConfigTable I18nTextTable_KR
+SkillPatchTable ItemTable UseItemTable AttributeMetaTable AttributeShowConfigTable I18nTextTable_KR
 I18nTextTable_EN CharBreakStageTable BattleConst EnemyAttributeTemplateTable EnemyTable""".split()
 SHARED = "chr_9000_endmin"
 
@@ -231,6 +231,12 @@ def build(client, reference, out):
           "missingEquipmentEffectFiles": sorted(equipment_skill_ids - equipment.keys()),
           "unresolvedLiteralBuffIds": missing_buffs})
     rules = load(ROOT / "tools/sources/first-release-rules.json")
+    food_id = "item_corp3_animal_1"
+    stew = table("UseItemTable")[food_id]
+    food_buffs = {action["buffBBData"]["buffId"]: next(v["value"] for v in action["buffBBData"]["blackboard"]
+                                                      if v["key"] == "value") for action in stew["useActions"]}
+    rules["precombatFoods"] = {food_id: {"seconds": stew["duration"], "flatAttack": food_buffs["buff_common_atk_buff_potion_2"],
+                                         "critRate": food_buffs["buff_common_ctr_buff_potion_1"]}}
     if rules["gameVersion"] != LOCK["gameVersion"]:
         raise ValueError("Review combat rules for the new client version")
     targets = target_profiles(load(ref / "enemies.json"), table("EnemyTable"), table("EnemyAttributeTemplateTable"))

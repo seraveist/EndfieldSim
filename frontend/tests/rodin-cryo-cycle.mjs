@@ -213,13 +213,14 @@ for(const e of late){
 const hp=model.targets[plan.target].clientMaxHpAt90;
 const [,measuredFirst,measuredLast]=fixture.finalHits.yvonne;
 assert.equal(fixture.damageBeforeTerminalPair+measuredFirst+measuredLast,measured);
-const damageBefore=sum(both.log.filter(e=>e.time<finalMs/1000&&e.damage).map(e=>e.damage));
-const missingBefore=fixture.damageBeforeTerminalPair-damageBefore;
-const missingEnd=measuredFirst+measuredLast-(both.total-damageBefore);
-console.log('Team damage split at reported terminal impact',{
-  before:Math.round(damageBefore),beforePct:100*damageBefore/fixture.damageBeforeTerminalPair,
-  atOrAfter:Math.round(both.total-damageBefore),missingBefore:Math.round(missingBefore),
-  missingEnd:Math.round(missingEnd),endShareOfShortfall:missingEnd/(measured-both.total)});
+// Compare matching mechanics even when the modeled terminal pair lands slightly
+// earlier than the recorded pair. A wall-time split would put both on one side.
+const preTerminal=run=>{
+  const hits=run.log.filter(e=>e.damage);
+  const first=hits.findIndex(e=>e.actor===y&&e.label==='강화 막타');
+  return sum((first<0?hits:hits.slice(0,first)).map(e=>e.damage));
+};
+console.log('No-food team damage before terminal pair',Math.round(preTerminal(both)),fixture.damageBeforeTerminalPair);
 
 console.log('Independent level-90 HP check',{hp,beforePair:fixture.damageBeforeTerminalPair,
   remainingBeforeLast:hp-fixture.damageBeforeTerminalPair-measuredFirst,creditedLast:measuredLast,totalMinusHp:measured-hp});
@@ -233,7 +234,7 @@ const projectedRapid=high+(high-previousHigh);
 console.log('Last observed high / low pair and next high projected as primary terminal',
   {high,low:latePackets.at(-1)[1],projectedRapid,projectedPrimary:Math.round(projectedRapid*late[0].ratio/before.ratio),measuredFirst});
 
-const {secondClear,nonlethal}=await readJson('fixtures/rodin-finisher-controls.json');
+const {secondClear,nonlethal,yvonneComboUltimateCasts}=await readJson('fixtures/rodin-finisher-controls.json');
 assert.equal(secondClear.damageBeforePair+secondClear.pair.first+secondClear.pair.last,secondClear.totalDamage);
 const remaining=model.targets[secondClear.target].clientMaxHpAt90-secondClear.damageBeforePair-secondClear.pair.first;
 console.log('Second clear, remaining HP / credited last hit',remaining,secondClear.pair.last);
@@ -248,28 +249,84 @@ console.log('Nonlethal end action, native / observed duration to impact (ms)',na
   nonlethal.firstDroneHitMs-nonlethal.comboMarkerMs);
 
 
-// Duration observed between two packet events may be much shorter than their
-// local animation. Only vary this one spawn-at-frame-zero combo in the
-// diagnostic model. Native recovery, the independent combo-to-basic interval,
-// and the primary report's combo-to-ultimate interval bound the sensitivity.
-const yCombo=casts.find(r=>r[3]===y+'_combo_skill');
-const yUlt=casts.find(r=>r[3]===y+'_ultimate_skill');
-const cases=[
-  ['native',op.timingProfile.skillWindows.CS.dilation],
-  ['independent combo-to-basic',(nonlethal.nextBasicStartMs-nonlethal.comboMarkerMs)/1000],
-  ['primary cast span',(yUlt[0]-yCombo[0])/1000]
-];
-for(const [assumption,seconds] of cases){
-  const tp=op.timingProfile;
-  const probe=assumption==='native'?model:{...model,ops:{...model.ops,[y]:{...op,timingProfile:{...tp,
-    skillWindows:{...tp.skillWindows,CS:{...tp.skillWindows.CS,dilation:seconds,seconds}}}}}};
-  const actions=earliestLegal(plan.actions,probe);
-  const run=simulate(probe,{...plan,actions},{companionContacts:contacts});
-  const extended=simulate(probe,{...plan,actions,duration:plan.duration+5},{companionContacts:contacts});
-  const terminal=extended.log.find(e=>e.label==='강화 막타');
-  assert.equal(run.rows.filter(r=>r.valid).length,plan.actions.length);
-  console.log('Combo-to-ultimate sensitivity',{assumption,seconds,combo:actions.find(a=>a.actor===y&&a.kind==='combo').time,
-    ult:actions.find(a=>a.actor===y&&a.kind==='ultimate').time,strike:strikeTime(run),terminal:terminal.time,
-    terminalHitsInside:run.log.filter(e=>['강화 막타','동결 추가타'].includes(e.label)).length,
-    total:Math.round(run.total),dps:Math.round(run.dps),percent:100*run.total/measured});
+// Preserve the same inputs and native drone behavior. A longer wait is an
+// explicit input delay, which must not change the combo's own time dilation.
+const comboRow=burst.find(a=>a.actor===y&&a.kind==='combo');
+const ownUlt=a=>a.actor===y&&a.kind==='ultimate';
+const independentGaps=yvonneComboUltimateCasts.map(c=>c.ultimateStartMs-c.comboStartMs);
+assert.ok(yvonneComboUltimateCasts.every(c=>c.comboEndMs===c.ultimateStartMs));
+assert.deepEqual(independentGaps,[0,0,292,2241]);
+for(const seconds of [op.timingProfile.skillWindows.CS.dilation,.101,0]){
+  const inputs=plan.actions.map(a=>ownUlt(a)?{...a,time:Math.max(a.time,comboRow.time+seconds)}:a);
+  const actions=earliestLegal(inputs);
+  const run=simulate(model,{...plan,actions},{companionContacts:contacts});
+  assert.ok(run.rows.length===plan.actions.length&&run.rows.every(r=>r.valid));
+  console.log('No-food combo-to-ultimate delay',seconds,summarize('recorded contacts',run,measured));
 }
+
+const food=fixture.inferredPrecombatFood;
+const replay={...plan,actions:burst,members:plan.members.map(b=>food.operators.includes(model.ops[b.id].key)?
+  {...b,precombatFood:food.item}:b)};
+const withFood=simulate(model,replay,{companionContacts:contacts,diagnoseHits:true});
+assert.ok(withFood.rows.length===23&&withFood.rows.every(r=>r.valid));
+const fullRecoveryInputs=plan.actions.map(a=>ownUlt(a)?
+  {...a,time:Math.max(a.time,comboRow.time+op.timingProfile.skillWindows.CS.dilation)}:a);
+const waited=simulate(model,{...replay,actions:earliestLegal(fullRecoveryInputs)},{companionContacts:contacts});
+console.table([summarize('food with full combo recovery',waited,measured),
+  summarize('food with reported combo/ultimate pair',withFood,measured)]);
+console.table(fixture.openingFoodChecks.map(check=>{
+  const row=withFood.rows.find(r=>r.id===check.actionId&&r.actor===actors[check.actor]);
+  const event=row.events.find(e=>e.label===check.label);
+  const predicted=Math.round(event.outcomes[check.conditional]);
+  assert.ok(Math.abs(predicted-check.observed)<=1);
+  return {...check,predicted};
+}));
+
+function comparison(mode,estimate,recorded){
+  const error=100*(estimate-recorded)/recorded;
+  return {mode,estimate:Math.round(estimate),recorded,relativeErrorPct:+error.toFixed(3),
+    agreementPct:+(100-Math.abs(error)).toFixed(3)};
+}
+const terminal=withFood.log.filter(e=>e.actor===y&&['강화 막타','동결 추가타'].includes(e.label));
+assert.equal(terminal.length,2);
+const [lead,last]=terminal;
+const firstDamage=fixture.damageBeforeTerminalPair;
+const pre=preTerminal(withFood);
+// A capped total alone cannot establish that the right attack ended the fight.
+assert.ok(Math.abs(lead.time-finalMs/1000)<.1,'Terminal impact outside the reported packet window');
+assert.ok(Math.abs((pre+lead.damage)/(firstDamage+measuredFirst)-1)<.01,'Nonlethal prefix misses the 99% target');
+const projectedLast=measuredFirst*last.ratio/lead.ratio;
+const maxOrdinaryLast=projectedLast/(high/latePackets.at(-1)[1]);
+assert.ok(measuredLast>maxOrdinaryLast&&measuredLast<projectedLast);
+console.table([
+  comparison('uncapped expected / recorded credit',withFood.total,measured),
+  comparison('before either terminal hit',pre,firstDamage),
+  comparison('through the first terminal hit',pre+lead.damage,firstDamage+measuredFirst),
+  comparison('first terminal if critical',lead.outcomes.critical,measuredFirst),
+  comparison('uncapped expected / reconstructed paired crits',withFood.total,firstDamage+measuredFirst+projectedLast),
+]);
+console.log('Projected unclipped last hit (inferred)',projectedLast,'ordinary alternative',maxOrdinaryLast,
+  'fixed terminal time / reported',lead.time,finalMs/1000);
+console.table(Object.entries(actors).map(([actor,id])=>comparison(actor,
+  actor==='yvonne'?withFood.totals[id]-lead.damage-last.damage:withFood.totals[id],
+  actor==='yvonne'?opMeasured[actor]-measuredFirst-measuredLast:opMeasured[actor])));
+
+// Run whole fights, including correlated set/weapon activations, before
+// crediting damage up to the independently sourced target HP per trajectory.
+function sampleBattles(firstSeed,count){
+  let raw=0,credit=0,clears=0;
+  for(let seed=firstSeed;seed<firstSeed+count;seed++){
+    const result=simulate(model,replay,{companionContacts:contacts,criticalSeed:seed});
+    raw+=result.total;credit+=Math.min(hp,result.total);
+    if(result.total>=hp)clears++;
+  }
+  return {raw:raw/count,credit:credit/count,clears,count};
+}
+const samples=[sampleBattles(0,1024),sampleBattles(1024,1024)];
+const credited=sum(samples.map(r=>r.credit))/samples.length,raw=sum(samples.map(r=>r.raw))/samples.length;
+console.table(samples.map((r,i)=>({...comparison('seed block '+i,r.credit,measured),clears:r.clears,count:r.count})));
+console.log('Whole fights',comparison('HP-limited',credited,measured),
+  {dps:Math.round(credited/plan.duration),uncappedMean:Math.round(raw),clears:sum(samples.map(r=>r.clears)),runs:2048});
+assert.ok(samples.every(r=>Math.abs(r.credit/measured-1)<.01),'A seed block misses the credited-damage target');
+assert.ok(samples.every(r=>r.clears>0&&r.clears<r.count&&r.credit<r.raw));
+assert.ok(Math.abs(raw/withFood.total-1)<.015,'Critical sampling diverges from analytical expectation');
