@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "1.7",
+  "client": {
+    "repository": "rmxlinux/EndfieldData",
+    "commit": "19d202bca3ba1dad4dd7b161393557fc3d8cb44d"
+  },
+  "reference": {
+    "repository": "andresbench/calculator",
+    "commit": "3522e2db4806a0d80c6d9bdf2574637f9fe44cec"
+  }
+}
