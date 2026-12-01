@@ -1,4 +1,4 @@
-import {sheet,rankData,skillRow,elementKeys,elemAttr,expectedDamage,duration,clamp,names} from './model.mjs';
+import {combatTalents,sheet,rankData,skillRow,elementKeys,elemAttr,expectedDamage,duration,clamp,names} from './model.mjs';
 
 const EPS=1e-7;
 const roundTime=v=>Math.round(v*100000)/100000;
@@ -14,9 +14,15 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     const stats=sheet(m,b);
     const gearSets=Object.fromEntries(stats.activeSets.map(v=>[v.id,v.bb]));
     const weapon=stats.slots.find(v=>v.key.startsWith('sk_wpn_'));
-    return [b.id,{o,b,stats,gearSets,weaponKey:weapon?.key,weapon:weapon?.row.bb??{},effects:{},comboStacks:[],cap,energy:plan.charged?cap:0,lock:0,cd:{},window:-1,ult:-1}];
+    return [b.id,{o,b,stats,talents:combatTalents(m,b),gearSets,weaponKey:weapon?.key,weapon:weapon?.row.bb??{},effects:{},comboStacks:[],cap,energy:plan.charged?cap:0,lock:0,cd:{},window:-1,ult:-1}];
   }));
   const byKey=Object.fromEntries(Object.values(team).map(s=>[s.o.key,s]));
+  const blood=byKey.camille?.talents[1]?.bb,heart=byKey.laevat?.talents[0]?.bb;
+  const messenger=byKey.aglina?.talents[0]?.bb.add??0;
+  for(const s of Object.values(team)){
+    // Native profession IDs: Guard, Supporter, Caster.
+    s.energyEfficiency=(s.stats.attrs[44]??0)+([0,4,5].includes(s.o.profession)?messenger:0);
+  }
   const totals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
   const companionTotals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
   let engaged=false;
@@ -25,7 +31,8 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   let buttonsFree=0,chainFree=0;
   let stacks=byKey.laevat?clamp(Math.trunc(initialMeltingFlame),0,4):0,wing=-1,flameIgnore=-1,linkUntil=-1,linkCount=0,heatStacks=0,heatUntil=-1;
   let inf=null,infN=0,infEnd=-1,crystal=0,crystalEnd=-1,pools=[],pursuit=-1;
-  let vul=0,vulEnd=-1,artsAmp=0,ampEnd=-1,ampOwner='',elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1;
+  let vul=0,vulEnd=-1,artsAmp=0,ampEnd=-1,ampOwner='',elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1,comboCryoTaken=0;
+  let oldenStare=null;
   let fieldVul=0,fieldEnd=-1,serialBurn=0;
   const states={},target=m.targets[plan.target],rule=m.rules;
   const gaugeMax=target?.staggerGauge??0;
@@ -104,7 +111,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     }
     entry(r,(refund?'SP 반환 +':'SP 회복 +')+Number(gain.toFixed(2)));
   }
-  const gainEnergy=(s,n)=>{s.energy=clamp(s.energy+n*(1+(s.stats.attrs[44]??0)),0,s.cap);};
+  const gainEnergy=(s,n)=>{s.energy=clamp(s.energy+n*(1+s.energyEfficiency),0,s.cap);};
   function open(key,r){
     const s=byKey[key];if(!s||t+EPS<(s.cd.combo??0))return;
     s.window=t+(rule.clocks.comboWindowRepresentativeSeconds??6);
@@ -112,7 +119,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   }
   function setStack(n,r){
     const prior=stacks;stacks=clamp(stacks+n,0,4);
-    if(prior<4&&stacks===4&&byKey.laevat?.b.nodes)flameIgnore=clock.status+20;
+    if(prior<4&&stacks===4&&heart)flameIgnore=clock.status+heart.ignore_fire_resist_duration;
     if(prior!==stacks)entry(r,'녹아내린 불꽃 '+stacks+'스택');
   }
   const state=(key)=>states[key]&&now(states[key].end)?states[key]:null;
@@ -139,25 +146,30 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     const s=team[r.actor],a=s.stats.attrs,k=s.o.key,el=options.element??elementKeys[s.o.charTypeId],kind=options.kind??r.kind;
     const cat={basic:17,chain:17,battle:32,combo:33,ultimate:28}[kind];
     let bonus=(a[elemAttr[el]]??0)+(options.system?0:a[cat]??0);
-    if(el==='Heat'&&now(heatUntil))bonus+=heatStacks*(k==='camille'?.04:.01);
+    if(el==='Heat'&&now(heatUntil))bonus+=heatStacks*blood.atk_up*(k==='camille'?1:blood.teammate_rate);
+    bonus+=options.damageBonus??0;
     bonus+=teamEffect('teamSkillSpDamage');
     bonus+=Math.max(0,...Object.values(team).filter(ally=>ally!==s).map(ally=>effect(ally,'allySupport')));
     if(!options.system&&skillKinds.has(kind)){
       bonus+=s.comboStacks.filter(now).length*(s.gearSets.suit_combo_cd01?.spell_up??0);
     }
-    if(el==='Heat')bonus+=effect(s,'combustionHeat')+teamEffect('teamInflictHeat');
+    if(el==='Heat')bonus+=effect(s,'scorchingFangs')+effect(s,'combustionHeat')+teamEffect('teamInflictHeat');
     if(el==='Nature')bonus+=effect(s,'corrosionNature');
     if(el==='Heat'||el==='Physical')bonus+=effect(s,'selfInflictDamage')+teamEffect('teamHeatSusceptDamage');
     if(!options.system&&(kind==='chain'||kind==='basic'))bonus+=effect(s,'ultimateBasicDamage');
     const extraAmp=(now(ampEnd)&&r.actor===ampOwner&&el!=='Physical'?artsAmp:0)+(now(elementAmpEnd)&&['Cryo','Nature'].includes(el)?elementAmp:0);
     const suscept=(now(vulEnd)?vul:0)+(el==='Heat'&&now(wing)?(byKey.camille?.wingVul??0):0)+(el!=='Physical'&&now(fieldEnd)?fieldVul:0);
     const cor=state('부식'),shred=cor?Math.min(12,3.6+.84*Math.floor(clock.status-cor.start)):0;
-    const resist=(target?.clientResistancePoints?.[el]??0)-shred-(k==='laevat'&&el==='Heat'&&now(flameIgnore)?(s.b.stage>=3?20:s.b.stage>=1?15:10):0);
+    const resist=(target?.clientResistancePoints?.[el]??0)-shred+(k==='laevat'&&el==='Heat'&&now(flameIgnore)?heart.ignore_fire_resist:0);
     const breakMultiplier=now(brokenUntil)?rule.damage.staggerAfterBreak:1;
     if(now(brokenUntil))bonus+=a[61]??0;
     const artsTaken=el==='Physical'?0:teamEffect('corrosionArtsTaken');
-    const mult=(1+artsTaken)*breakMultiplier*(options.finisherMultiplier??1)*(1+extraAmp)*(1+suscept)*(1+(options.system?0:r.link??0))*(el==='Cryo'&&now(comboCryoEnd)?1.1:1);
+    const mult=(1+artsTaken)*breakMultiplier*(options.finisherMultiplier??1)*(1+extraAmp)*(1+suscept)*(1+(options.system||options.ignoreLink?0:r.link??0))*(el==='Cryo'&&now(comboCryoEnd)?1+comboCryoTaken:1);
     let crit=options.noCrit?0:(a[9]??.05)+(options.crit??0),cdmg=(a[10]??.5)+(options.critDmg??0);
+    if(k==='yvonne'&&s.talents[1]){
+      const frost=s.talents[1].bb;
+      cdmg+=state('동결')?frost.status_up:now(infEnd)&&inf==='Cryo'?frost.inflict_up:0;
+    }
     const attack=(s.stats.attack+s.stats.attackPerPct*teamEffect('teamSpAttack'))*(options.atkMult??1);
     const value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
     r.damage+=value;totals[r.actor]+=value;
@@ -176,6 +188,8 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     const set=team[r.actor].gearSets.suit_fire_natr01;
     if(set&&name==='부식')apply(r,'corrosionNature',set.nature_dmg_up,set.duration2);
     if(name==='연소'){
+      const s=team[r.actor],fangs=s.o.key==='wolfgd'&&s.talents[0]?.bb;
+      if(fangs)apply(r,'scorchingFangs',fangs.add,fangs.duration);
       if(set)apply(r,'combustionHeat',set.fire_dmg_up,set.duration);
       const token=++serialBurn;
       for(let i=1;i<=secs;i++)add(clock.status+i,0,()=>{if(token===serialBurn&&states['연소']?.end+EPS>=clock.status)system(r,[.24,.36,.48,.60][n-1],'연소 지속 피해','Heat',true);},'status');
@@ -200,7 +214,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     infEnd=clock.status+20;entry(r,elemName[el]+' 부착 '+infN+'스택');if(el==='Cryo')open('tangtang',r);
   }
   function absorbHeat(r){
-    if(now(infEnd)&&inf==='Heat'&&byKey.laevat?.b.nodes){
+    if(now(infEnd)&&inf==='Heat'&&heart){
       setStack(infN,r);inf=null;infN=0;infEnd=-1;open('camille',r);
     }
   }
@@ -256,11 +270,13 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       const profile=s.o.actionProfile,at=clock[actor];
       const enhanced=s.o.key==='laevat'&&transformed(s);
       const steps=enhanced?profile.ultimateSteps:profile.basicExclusive;
-      if(i>=steps.length)i=0;
+      const quickFinal=now(s.quickFinalUntil);
+      if(quickFinal){i=steps.length-1;s.quickFinalUntil=-1;}
+      else if(i>=steps.length)i=0;
       const {times,hitRatio,start}=basicStage(s,i,enhanced);
       const row={actor,kind:'basic',companion:true,id:'auto/'+actor+'/'+serial,damage:0,events:[]};
       for(const pos of times)add(at+Math.max(0,pos-start),0,()=>{
-        if(active())hit(row,hitRatio*(enhanced&&s.b.potential>=5?1.2:1),'동료 일반 공격 '+(i+1)+'단');
+        if(active())hit(row,hitRatio*(enhanced&&s.b.potential>=5?1.2:1),'동료 일반 공격 '+(i+1)+'단',{damageBonus:quickFinal?s.talents[0].bb.dmg_up:0});
       },actor);
       const occupied=Math.max(steps[i],times.at(-1)-start);
       add(at+occupied+idle,2,()=>stage((i+1)%steps.length),actor);
@@ -275,27 +291,28 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   function basic(r,s,next){
     const o=s.o,b=s.b,tp=o.timingProfile,enh=o.key==='laevat'&&transformed(s);
     const seqs=enh?tp.enhancedChain.sequences:o.chainIds.length;
-    const indices=r.kind==='basic'?[r.seq-1]:Array.from({length:seqs},(_,i)=>i);
+    const single=r.kind==='basic'||r.talentFinal;
+    const indices=single?[r.seq-1]:Array.from({length:seqs},(_,i)=>i);
     const total=enh?tp.enhancedChain.sequenceSeconds:tp.sequenceSeconds;
     const profile=o.actionProfile,steps=enh?profile.ultimateSteps:profile.basicSteps;
     const startOf=i=>steps.slice(0,i).reduce((a,v)=>a+v,0);
-    const len=r.kind==='chain'?total:steps[r.seq-1];
+    const len=single?steps[r.seq-1]:total;
     r.duration=len;s.lock=clock[r.actor]+len;
-    if(r.kind==='basic'&&!enh)s.otherActionLock=clock[r.actor]+profile.basicExclusive[r.seq-1];
+    if(single&&!enh)s.otherActionLock=clock[r.actor]+profile.basicExclusive[r.seq-1];
     let replacedFrom=Infinity;
     for(const i of indices){
-      if(r.kind==='chain'&&i>0)add(clock[r.actor]+startOf(i),.5,()=>{
+      if(!single&&i>0)add(clock[r.actor]+startOf(i),.5,()=>{
         if(r.interrupted||i>=replacedFrom||!canFinish||driver!==r.actor)return;
         replacedFrom=i;
         finisher(r,s,next);trackRelease(r,s);
       },r.actor);
       const stage=basicStage(s,i,enh);
       const {times,hitRatio,native}=stage;
-      times.forEach((pos,j)=>next(Math.max(0,pos-(r.kind==='basic'?startOf(i):0)),()=>{
+      times.forEach((pos,j)=>next(Math.max(0,pos-(single?startOf(i):0)),()=>{
         // An opening swing can advance the animation without hitting the target.
         if(i>=replacedFrom||r.contact===false||r.interrupted)return;
         const final=i===seqs-1&&(enh||tp.finalStrikeHit==null?j===times.length-1:Math.abs(pos-tp.finalStrikeHit)<.0002);
-        hit(r,hitRatio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
+        hit(r,hitRatio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{damageBonus:r.talentFinal?s.talents[0].bb.dmg_up:0,poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
         if(enh)r.canInterrupt=j<times.length-1;
         if(enh&&i===2&&j===times.length-1)inflict('Heat',r);
         if(final)finalStrike(r,enh?tp.enhancedChain.finalStrikeSp:o.pilot.finalStrikeSp);
@@ -303,13 +320,44 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     }
     s.nextSeq=indices.at(-1)===seqs-1?1:indices.at(-1)+2;s.seqUntil=clock[r.actor]+len+.8;s.seqEnhanced=enh;
   }
+  function waterspouts(r,s,bb,fromDive){
+    const n=pools.filter(now).length,p=s.b.potential;
+    pools=[];
+    inflict('Cryo',r);
+    if(!fromDive)recover(r,n*(bb.atb_return+(p>=1?5:0)),true);
+    if(n){
+      fieldVul=(n>1?bb.rate_spellvulnerable_02:bb.rate_spellvulnerable)+(p>=3?.05:0);
+      fieldEnd=clock.status+bb.duration_spellvulnerable;supportApplied(s,r);
+    }
+    const talentBonus=fromDive?s.talents[1].bb.dmg_up_water_ult+(p>=5?.8:0):0;
+    const ratio=bb.display_atk_scale2*(1+n)*(p>=3?1.1:1)/6;
+    for(let tick=1;tick<=6;tick++)add(clock[r.actor]+tick*.5,0,()=>{
+      hit(r,ratio,fromDive?'풍랑의 주재자 · 용오름':'용오름',{kind:'battle',damageBonus:talentBonus,ignoreLink:fromDive});
+    },r.actor);
+  }
+  function dive(r,s){
+    // The timeline event is the landing, so jump height and airtime are not inputs.
+    const row=skillRow(s.o.skills[s.o.id+'_plunging_attack_end'],s.b.ranks.basic).bb;
+    hit(r,row.display_atk_scale??row.atk_scale,'낙하 공격',{kind:'basic'});
+    s.lock=clock[r.actor]+r.duration;s.otherActionLock=0;s.nextSeq=1;s.seqUntil=-1;
+    const field=oldenStare;
+    if(!field)return;
+    oldenStare=null;
+    const tang=team[field.row.actor],ult=rankData(tang.o,tang.b,'ultimate').bb;
+    hit(field.row,ult.atk_scale_3*field.scale,'낙하 연계 파도',{poise:ult.poise3});
+    if(tang.talents[1])waterspouts(field.row,tang,rankData(tang.o,tang.b,'battle').bb,true);
+  }
   function skills(r,s,data,next,enh){
     const k=s.o.key,p=s.b.potential,bb=data.bb,kind=r.kind,flight=plan.flight;
     const impact=(dt,ratio,fn,label,poise=0)=>next(dt,()=>{hit(r,ratio,label??names[kind],{poise});fn?.();});
     const onTeamEnergy=()=>{if(r.eligible){for(const a of Object.values(team))gainEnergy(a,.065*r.eligible);r.eligible=0;}};
     const addImpact=(dt,ratio,fn,label,poise=0)=>impact(dt,ratio,()=>{onTeamEnergy();fn?.();},label,poise);
-    const applyLink=()=>{if(s.b.nodes){linkCount=Math.min(4,now(linkUntil)?linkCount+1:1);linkUntil=clock.status+15;
-      if(s.b.stage>=2){heatStacks=Math.min(5,(now(heatUntil)?heatStacks:0)+2);heatUntil=clock.status+40;}}};
+    const applyLink=()=>{
+      const hunter=s.talents[0];
+      if(!hunter)return;
+      linkCount=Math.min(4,now(linkUntil)?linkCount+1:1);linkUntil=clock.status+hunter.bb.combo_duration;
+      if(blood){heatStacks=Math.min(5,(now(heatUntil)?heatStacks:0)+2);heatUntil=clock.status+blood.duration;}
+    };
     if(kind==='battle'){
       if(k==='camille'&&!enh)addImpact(.4+flight,bb.atk_scale,()=>{inflict('Heat',r);wing=clock.status+bb.bat_duration+(p>=1?15:0);s.wingVul=bb.vulnerable_scale+(p>=1?.05:0);supportApplied(s,r);
         if(s.weaponKey==='sk_wpn_lance_0007')apply(r,'teamHeatSusceptDamage',s.weapon.dmg_up2,s.weapon.duration2);},null,bb.poise);
@@ -333,7 +381,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       }
       if(k==='wolfgd'){
         [.23,.43,.63].forEach(dt=>addImpact(dt,bb.atk_scale,null,null,bb.poise_first_bullet_display/3));
-        next(23/30+flight,()=>{if(state('연소')||state('감전')){if(state('연소')){delete states['연소'];serialBurn++;}else delete states['감전'];hit(r,bb.atk_scale_plus,'반응 소모 추가탄',{poise:bb.poise_extra_bullet});}
+        next(23/30+flight,()=>{if(state('연소')||state('감전')){if(state('연소')){delete states['연소'];serialBurn++;}else delete states['감전'];hit(r,bb.atk_scale_plus,'반응 소모 추가탄',{poise:bb.poise_extra_bullet});recover(r,s.talents[1]?.bb.returnskillpower??0,true);}
           else{hit(r,bb.atk_scale_plus_fail,'부착 탄환');inflict('Heat',r);}});
       }
       if(k==='laevat'){
@@ -369,19 +417,17 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
         if(s.weaponKey==='sk_wpn_funnel_0013')apply(r,'corrosionArtsTaken',s.weapon.spell_dmg_taken_up,s.weapon.duration,'world');
         vul=bb.rate_vul_base+(p>=1?.08:0);vulEnd=clock.status+bb.duration_vul;supportApplied(s,r);
         entry(r,'물리·아츠 취약 부여',{susceptibility:vul});
-        if(s.b.nodes&&s.b.stage>=2)impact(6.3,bb.atk_scale,null,'재능 추가 돌진',bb.poise);},null,bb.poise);
+        if(s.talents[1])impact(6.3,bb.atk_scale,null,'재능 추가 돌진',bb.poise);},null,bb.poise);
       if(k==='seraph')next(.4,()=>{onTeamEnergy();crystal=2;crystalEnd=clock.status+bb.duration;entry(r,'보조 결정 · 회복 2회');});
       if(k==='yvonne')addImpact(.5+flight,bb.atk_scale,()=>{if(now(infEnd)&&['Cryo','Nature'].includes(inf)){
-        const n=infN;inf=null;infN=0;infEnd=-1;hit(r,bb.atk_scale2+bb.atk_scale_layer*n,'부착 소모 '+n+'스택');reaction('동결',6,r,n);gainEnergy(s,bb.usp_base+n*bb.usp_layer);
+        const n=infN;inf=null;infN=0;infEnd=-1;hit(r,bb.atk_scale2+bb.atk_scale_layer*n,'부착 소모 '+n+'스택');reaction('동결',6,r,n);
+        if(s.talents[0]){s.quickFinalUntil=clock.status+15;entry(r,s.talents[0].name+' · 다음 평타는 강력한 일격');}
+        gainEnergy(s,bb.usp_base+n*bb.usp_layer);
       }if(p>=4)recover(r,10,true);},null,bb.poise);
       if(k==='tangtang'){
         const scale=p>=3?1.1:1;
         for(let i=1;i<5;i++)impact(.9+i*.1,bb.atk_scale_1*scale,null,'배틀 스킬 '+(i+1)+'타',bb.poise1);
-        addImpact(.9,bb.atk_scale_1*scale,()=>{
-        const n=pools.filter(end=>now(end)).length;pools=[];inflict('Cryo',r);recover(r,n*(bb.atb_return+(p>=1?5:0)),true);
-        if(n){fieldVul=(n>1?bb.rate_spellvulnerable_02:bb.rate_spellvulnerable)+(p>=3?.05:0);fieldEnd=clock.status+bb.duration_spellvulnerable;supportApplied(s,r);}
-        for(let i=1;i<=6;i++)impact(i*.5,bb.display_atk_scale2*(1+n)*(p>=3?1.1:1)/6,null,'용오름');
-        },null,bb.poise1);
+        addImpact(.9,bb.atk_scale_1*scale,()=>waterspouts(r,s,bb,false),null,bb.poise1);
       }
       if(k==='aglina')s.o.timingProfile.skillHits.BS.forEach((h,i)=>addImpact(h.at,i<4?bb.atk_scale_pull:bb.atk_scale_explosion,i===4?()=>inflict('Nature',r):null,null,i===4?bb.poise:0));
     }
@@ -397,7 +443,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       if(k==='wolfgd')impact(.65+flight,bb.atk_scale,()=>{earned();inflict('Heat',r);},null,bb.poise);
       if(k==='laevat')impact(.85,bb.atk_scale,()=>{earned();setStack(1,r);},null,bb.poise);
       if(k==='ardelia'){impact(.65+flight,bb.atk_scale,earned);impact(2.53+flight,bb.atk_scale_boom*(p>=5?1.2:1),()=>reaction('부식',bb.duration_corrupt+(p>=5?4:0),r),null,bb.poise);}
-      if(k==='seraph')impact(.55+flight,bb.atk_scale,()=>{earned();if(s.b.nodes&&(state('동결')||now(infEnd)&&inf==='Cryo'))comboCryoEnd=clock.status+5;inflict('Cryo',r);},null,bb.poise);
+      if(k==='seraph')impact(.55+flight,bb.atk_scale,()=>{earned();if(s.talents[0]&&(state('동결')||now(infEnd)&&inf==='Cryo')){comboCryoTaken=s.talents[0].bb.cryst_up;comboCryoEnd=clock.status+s.talents[0].bb.duration;}inflict('Cryo',r);},null,bb.poise);
       if(k==='tangtang')impact(.8667,bb.atk_scale*(p>=1?1.2:1),()=>{earned();pools=pools.filter(end=>now(end)).slice(-1);pools.push(clock.status+bb.duration_water);},null,bb.poise);
       if(k==='yvonne'){
         const n=bb.maxcnt+(p>=1?2:0);for(let i=0;i<n;i++)impact(.35+i*bb.interval,bb.atk_scale_tick,()=>{if(!awarded){earned();gainEnergy(s,bb.usp_extra+(p>=1?15:0));}},'에너지 방출');
@@ -425,7 +471,17 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       if(k==='seraph')next(cut,()=>{elementAmp=(bb.atk_up+Math.min(bb.wisd_max,bb.wisd_up*s.stats.attrs[41]))*(p>=5?1.1:1);elementAmpEnd=clock.status+bb.duration;supportApplied(s,r);entry(r,'냉기·자연 증폭');});
       if(k==='aglina')impact(2,bb.atk_scale,()=>{inflict('Nature',r);fieldVul=bb.spell_vulnerable_rate*(1+(now(physicalUntil)?physicalStacks:0)*bb.spell_vulnerable_perstack);fieldEnd=clock.status+bb.duration;supportApplied(s,r);},null,bb.poise);
       if(k==='ardelia'){r.note='복제 양 전탄 명중 가정';for(let i=0;i<Math.floor((bb.duration+(p>=3?1:0))/bb.interval+.01);i++)impact(cut+i*bb.interval,bb.atk_scale,null,null,bb.poise);}
-      if(k==='tangtang'){for(let i=1;i<=8;i++)impact(cut+i*.5,bb.atk_scale_1*(p>=5?1.15:1));impact(cut+bb.display_duration,bb.atk_scale_2*(p>=5?1.15:1),null,null,bb.poise2);}
+      if(k==='tangtang'){
+        const field={row:r,scale:p>=5?1.15:1};
+        next(cut,()=>{oldenStare=field;});
+        for(let i=1;i<=8;i++)next(cut+i*.5,()=>{
+          if(oldenStare===field)hit(r,bb.atk_scale_1*field.scale,names.ultimate);
+        });
+        next(cut+bb.display_duration,()=>{
+          if(oldenStare!==field)return;
+          oldenStare=null;hit(r,bb.atk_scale_2*field.scale,names.ultimate,{poise:bb.poise2});
+        });
+      }
       if(k==='yvonne'){
         const seq=s.o.timingProfile.ultimateBarrage;let f=seq.opens,step=0,n=0;
         while(f<seq.opens+bb.duration*30){
@@ -443,20 +499,21 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   function execute(a){
     const s=team[a.actor];if(!s)return;
     const r={...a,valid:false,events:[],damage:0,duration:duration(s.o,a.kind),spBefore:sp,stacksBefore:stacks,energyBefore:s.energy};
-    rows.push(r);const fail=reason=>{r.reason=reason;entry(r,reason);};
-    if(a.kind==='swap'){if(t+EPS<Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock),wallAt(driver,team[driver].lock)))return fail('조작자 행동 중');control(a.actor);r.valid=true;entry(r,'조작자 교대');return;}
-    const normal=['chain','basic','finisher'].includes(a.kind);
+    rows.push(r);const fail=(reason,retryAt)=>{r.reason=reason;if(retryAt!=null)r.retryAt=retryAt;entry(r,reason);};
+    if(a.kind==='swap'){const ready=Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock),wallAt(driver,team[driver].lock));if(t+EPS<ready)return fail('조작자 행동 중',ready);control(a.actor);r.valid=true;entry(r,'조작자 교대');return;}
+    const normal=['chain','basic','finisher','dive'].includes(a.kind);
     const previous=s.current;
     const canInterrupt=previous&&(
       (a.kind==='battle'&&previous.canInterrupt)||
       (a.kind==='combo'&&previous.kind==='battle'&&previous.extraLanded)
     );
     const ownLock=canInterrupt?0:normal?s.lock:Math.max(s.lock,s.otherActionLock??0);
-    if(ownLock>clock[a.actor]+EPS)return fail('행동 중 · '+wallAt(a.actor,ownLock).toFixed(2)+'초까지');
+    if(ownLock>clock[a.actor]+EPS)return fail('행동 중 · '+wallAt(a.actor,ownLock).toFixed(2)+'초까지',wallAt(a.actor,ownLock));
     const next=(dt,fn)=>add(clock[a.actor]+dt,0,fn,a.actor);
     if(normal){
       if(driver!==a.actor)return fail('조작자 교대 필요');
-      if(t+EPS<chainFree)return fail('궁극기 연출 중');
+      if(t+EPS<chainFree)return fail('궁극기 연출 중',chainFree);
+      if(a.kind==='dive'){r.valid=true;dive(r,s);return;}
       if(canFinish){r.valid=true;finisher(r,s,next);return;}
       if(a.kind==='finisher')return fail('처형 기회 없음');
       r.seq=a.seq??1;
@@ -464,15 +521,18 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       const hasSequence=clock[r.actor]+EPS<(s.seqUntil??-1)&&s.seqEnhanced===enhanced;
       r.seqCount=enhanced?s.o.timingProfile.enhancedChain.sequences:s.o.chainIds.length;
       if(a.kind==='basic'&&(!Number.isInteger(r.seq)||r.seq<1||r.seq>r.seqCount))return fail('현재 형태에 없는 평타 단수');
-      if(a.kind==='basic'&&r.seq!==(hasSequence?s.nextSeq:1))return fail('평타 선행 단수 필요');
-      if(a.kind==='chain'&&hasSequence&&s.nextSeq!==1)return fail('진행 중인 평타 체인');
+      if(s.o.key==='yvonne'&&now(s.quickFinalUntil)){
+        r.seq=r.seqCount;r.talentFinal=true;r.variant=s.talents[0].name;s.quickFinalUntil=-1;
+      }
+      if(!r.talentFinal&&a.kind==='basic'&&r.seq!==(hasSequence?s.nextSeq:1))return fail('평타 선행 단수 필요');
+      if(!r.talentFinal&&a.kind==='chain'&&hasSequence&&s.nextSeq!==1)return fail('진행 중인 평타 체인');
       r.valid=true;endPreviousPause(s);r.transformed=enhanced;entry(r,names[a.kind]+' 시작');basic(r,s,next);return;
     }
     const kind=a.kind,data=rankData(s.o,s.b,kind),key=s.o.key;
     const enh=kind==='battle'&&(key==='camille'&&now(pursuit)||key==='laevat'&&transformed(s));
     const cost=kind==='battle'?(enh&&key==='camille'?0:data.costValue):0;
-    if(t+EPS<buttonsFree&&!(kind==='combo'&&phase?.kind==='combo'))return fail('공용 스킬 입력 대기 · '+buttonsFree.toFixed(2)+'초까지');
-    if((s.cd[kind]??0)>t+EPS)return fail('쿨타임 · '+s.cd[kind].toFixed(2)+'초까지');
+    if(t+EPS<buttonsFree&&!(kind==='combo'&&phase?.kind==='combo'))return fail('공용 스킬 입력 대기 · '+buttonsFree.toFixed(2)+'초까지',buttonsFree);
+    if((s.cd[kind]??0)>t+EPS)return fail('쿨타임 · '+s.cd[kind].toFixed(2)+'초까지',s.cd[kind]);
     if(kind==='combo'&&t+EPS>=s.window)return fail('연계 트리거 미발생·만료');
     if(kind==='ultimate'&&s.energy+EPS<s.cap)return fail('궁극기 에너지 부족 · '+(s.cap-s.energy).toFixed(1));
     if(sp+EPS<cost)return fail('SP 부족 · '+(cost-sp).toFixed(1));
@@ -546,7 +606,9 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     add(c.time,0,()=>{
       if(c.actor===driver)return;
       const row={actor:c.actor,kind:'basic',companion:true,id:'contact/'+serial++,damage:0,events:[]};
-      hit(row,ratio,'동료 일반 공격 '+c.seq+'단');
+      const quickFinal=c.seq===s.o.chainIds.length&&now(s.quickFinalUntil);
+      if(quickFinal)s.quickFinalUntil=-1;
+      hit(row,ratio,'동료 일반 공격 '+c.seq+'단',{damageBonus:quickFinal?s.talents[0].bb.dmg_up:0});
     });
   }
   sample();

@@ -163,6 +163,8 @@
 
 **단조 민감도.** 로댄의 옵션별 단조는 미공개다. 복원 54입력·동료 106타에서 레바테인 네 부위의 모든 단조 가능 옵션을 +0/+1/+2/+3으로 가정하면 각각 2,152,887 / 2,243,841 / 2,341,963 / 2,440,312 피해다. 실측과의 부호 있는 차이는 −6.11% / −2.14% / +2.14% / +6.43%다. 옵션별 단계가 공개된 10월 기록에서는 카뮤의 버프 전후 레바테인 평타 비치명 955와 1,138을 재현했다. 이는 해당 평타와 장비 계산에 대한 독립 검증이다. [독립 검증 코드](../frontend/tests/compare-replays.mjs)
 
+재능 반영 후 동일 기록의 재계산과 이본팟 대조 결과를 [전투 재능 검증](combat-talents.md)에 정리했다.
+
 ## 검사
 
 Node.js 22 이상에서 `node --test frontend/tests/engine.test.mjs`를 실행한다. `node frontend/tests/browser.mjs`는 설치된 Chrome으로 실제 `/EndfieldSim/` 하위 경로에서 입력·드래그·저장·모바일 레이아웃을 검사한다. Chrome 실행 파일은 `CHROME_BIN`으로 지정할 수 있다. GitHub Actions의 **Test simulator → simulator-preview** 아티팩트에는 더블클릭으로 열 수 있는 오프라인 테스트 화면 `EndfieldSim-preview.html`과 데스크톱·모바일 스크린샷이 들어 있다. 사이트와 같은 소스·데이터로 생성하며 `node frontend/preview.mjs EndfieldSim-preview.html`로도 만들 수 있다.

@@ -1,7 +1,7 @@
 import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet,forgeLevel} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=6;
+const engineVersion=7;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -38,7 +38,7 @@ const sel=(label,name,entries,value,wide=false)=>`<label class="${wide?'wide':''
 const num=(label,name,v,min,max,step=1)=>`<label>${esc(label)}<input type="number" name="${name}" value="${v}" min="${min}" max="${max}" step="${step}" required></label>`;
 const check=(label,name,yes)=>`<label class="checkbox wide"><input type="checkbox" name="${name}" ${yes?'checked':''}>${esc(label)}</label>`;
 const opOptions=()=>plan.members.map(b=>[b.id,ko(model.ops[b.id].name)]);
-const labelOf=(a)=>a.executedKind==='finisher'?names.finisher:a.kind==='basic'?(a.seq===(a.seqCount??model.ops[a.actor].chainIds.length)?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
+const labelOf=(a)=>a.executedKind==='finisher'?names.finisher:a.talentFinal?'강력한 일격 · '+a.variant:a.kind==='basic'?(a.seq===(a.seqCount??model.ops[a.actor].chainIds.length)?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
 const skillName=(a)=>a.executedKind==='finisher'?names.finisher:a.kind==='basic'?labelOf(a):model.ops[a.actor].skillNames[a.kind]??labelOf(a);
 const opName=id=>ko(model.ops[id].name);
 function modal(title,html,submit){
@@ -69,7 +69,7 @@ function buildDialog(slot,working){
   const slots=weaponSlots(model,b);
   const ws=slots.map((s,i)=>sel((ko(s.row.skillName)||'무기 스킬')+' · 기질 추가','ess'+i,optionRange(0,Math.max(0,s.high-s.low)).map(([n])=>[n,'+'+n+'  (Lv.'+(s.low+n)+')']),Math.min(b.essence[i]??0,Math.max(0,s.high-s.low)))).join('');
   const stats=sheet(model,b);
-  const body=sel('오퍼레이터','id',allowed.map(x=>[x.id,ko(x.name)]),b.id,true)+sel('승진','stage',optionRange(0,4),b.stage)+num('오퍼레이터 레벨','level',b.level,b.stage?limits[b.stage-1]:1,limits[b.stage])+sel('잠재','potential',optionRange(0,5),b.potential)+check('현재 승진에서 가능한 패시브 노드 적용','nodes',b.nodes)+
+  const body=sel('오퍼레이터','id',allowed.map(x=>[x.id,ko(x.name)]),b.id,true)+sel('승진','stage',optionRange(0,4),b.stage)+num('오퍼레이터 레벨','level',b.level,b.stage?limits[b.stage-1]:1,limits[b.stage])+sel('잠재','potential',optionRange(0,5),b.potential)+check('현재 승진의 능력치 노드·전투 재능 적용','nodes',b.nodes)+
     '<h3>스킬 레벨</h3>'+['basic','battle','combo','ultimate'].map(k=>sel(names[k],k,optionRange(1,rankCaps[b.stage]),b.ranks[k])).join('')+
     '<h3>무기 · 기질</h3>'+sel('무기','weapon',Object.entries(model.weapons).filter(([,w])=>w.weaponType===o.weaponType&&!w.isStoryWeapon||w.weaponId===o.defaultWeaponId).map(([id,w])=>[id,ko(w.name)]),b.weapon,true)+
     sel('무기 돌파','weaponStage',stages.map(r=>[r.breakthroughShowLv,r.breakthroughShowLv]),b.weaponStage)+num('무기 레벨','weaponLevel',b.weaponLevel,stages[b.weaponStage].breakthroughLv,stages[b.weaponStage+1]?.breakthroughLv??wr.maxLv)+sel('무기 잠재','weaponPotential',optionRange(0,5),b.weaponPotential)+ws+
@@ -118,7 +118,7 @@ function scenarioDialog(){
   const form=$('dialog-body').querySelector('form');form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 명중부터 단일 표적에 계속 접근할 수 있다고 가정합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 피해 포함 여부를 선택할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 보스 페이즈 전환·무적과 일부 패시브·무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 명중부터 단일 표적에 계속 접근할 수 있다고 가정합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 피해 포함 여부를 선택할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 전투 재능은 승진과 명중 시점의 상태를 확인합니다. 낙하 공격은 착지 시각에 배치합니다. 전원 최대 HP·고정 거리로 계산하므로 피격·회복·이동 속도는 DPS에 영향을 주지 않습니다. 보스 페이즈와 일부 무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{
@@ -233,7 +233,7 @@ $('add').onclick=()=>actionDialog();$('scenario').onclick=scenarioDialog;$('meth
 $('baseline').onclick=()=>{saved.baseline={engineVersion,title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{if(b.dataset.preset===plan.preset)return;pause();plan=fetchPlan(b.dataset.preset);selected=null;cursor=0;commit();});
 $('reset').onclick=()=>modal('현재 예제 초기화',formShell('<p class="hint">현재 편성의 세팅과 타임라인을 기본 예제로 복원합니다. 저장한 비교 기준안은 유지됩니다.</p>','초기화'),()=>{plan=makePlan(model,plan.preset);selected=null;cursor=0;close();commit();});
-$('legend').innerHTML=['chain','battle','combo','ultimate','finisher','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';
+$('legend').innerHTML=['chain','battle','combo','ultimate','finisher','dive','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';
 $('loading').hidden=true;$('workspace').hidden=false;refresh();
 let resizeWidth=$('timeline-scroll').clientWidth;
 $('zoom').value=zoom;

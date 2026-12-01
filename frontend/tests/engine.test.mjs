@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {loadModel,makePlan,sheet,weaponSlots,expectedDamage} from '../model.mjs';
+import {loadModel,makePlan,combatTalents,sheet,weaponSlots,expectedDamage} from '../model.mjs';
 import {simulate} from '../engine.mjs';
 const m=await loadModel(async path=>JSON.parse(await readFile(new URL('../../data/'+path+'.json',import.meta.url))));
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} ≠ ${b}`);
@@ -333,4 +333,136 @@ test('During a transformed basic a rejected skill keeps pending hits; a successf
   assert.ok(success.rows[2].valid&&success.rows[1].interrupted);
   near(success.rows[1].duration,at-row.time);
   assert.equal(success.rows[1].events.filter(e=>e.damage&&e.time>at).length,0);
+});
+
+test('Passive slots use the highest native node unlocked at this promotion',()=>{
+  const [y]=base('cryo').members,[l,c,w]=base().members;
+  const values=(b,stage)=>combatTalents(m,{...b,stage}).map(v=>v.bb);
+  assert.deepEqual(values(y,0),[]);
+  near(values(y,1)[0].dmg_up,0);near(values(y,2)[0].dmg_up,.5);
+  near(values(y,2)[1].status_up,.2);near(values(y,3)[1].status_up,.4);
+  near(values(l,0)[0].ignore_fire_resist,-10);
+  near(values(c,2)[1].atk_up,.02);near(values(c,3)[1].atk_up,.04);
+  near(values(w,2)[1].returnskillpower,5);near(values(w,3)[1].returnskillpower,10);
+  assert.deepEqual(combatTalents(m,{...y,nodes:false}),[]);
+});
+
+test('Yvonne arms one Final Strike on her own Battle freeze, including the normal chain command',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.initialSp=300;
+  const first=[action('inflict',0,t,'battle'),action('freeze',1,y,'battle')];
+  for(const [kind,seq] of [['basic',1],['basic',5],['chain',undefined]]){
+    p.actions=[...first,action('busy',1.8,y,'basic',5),action('final',3,y,kind,seq),action('repeat',5,y,'basic',5)];
+    const {rows}=simulate(m,p),r=rows[3],hits=r.events.filter(e=>e.damage);
+    assert.equal(rows[2].valid,false);assert.ok(r.valid&&r.talentFinal);assert.equal(r.seq,5);
+    assert.equal(hits.length,1);near(hits[0].time,3.7);near(hits[0].critBonus,.9);
+    near(hits[0].bonus,.5);assert.equal(r.events.filter(e=>e.label.startsWith('SP 회복')).length,1);
+    assert.match(rows[4].reason,/선행/);
+  }
+  p.actions=[...first,action('expired',16.75,y,'basic',5)];
+  assert.match(simulate(m,p).rows.at(-1).reason,/선행/);
+  p.actions=[...first.slice(1),action('unarmed',3,y,'basic',5)];
+  assert.match(simulate(m,p).rows.at(-1).reason,/선행/);
+  p.actions=[...first,action('final',3,y,'basic',5)];p.members[0].nodes=false;
+  assert.match(simulate(m,p).rows.at(-1).reason,/선행/);
+});
+
+test('Freezing Point checks the victim at each hit and never grants critical rate',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.initialSp=300;
+  p.actions=[action('cold',0,t,'battle'),action('ordinary',1,y,'basic'),action('freeze',2,y,'battle'),action('final',4,y,'basic')];
+  const run=b=>simulate(m,{...p,members:[b,...p.members.slice(1)]}).rows.map(r=>r.events.find(e=>e.damage));
+  const on=run(p.members[0]),off=run({...p.members[0],nodes:false});
+  near(on[1].critBonus-off[1].critBonus,.2);near(on[3].critBonus-off[3].critBonus,.4);
+  near(on[1].crit,off[1].crit);near(on[0].critBonus,off[0].critBonus);
+});
+
+test('Wulfgard gains Heat on his own Combustion and returns SP only on successful consumption',()=>{
+  const p=base(),[l,,w]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.charged=true;p.initialSp=200;
+  p.actions=[action('burn',0,w,'ultimate'),action('consume',6,w,'battle'),action('ally',9,l,'battle'),action('expired',17,w,'battle')];
+  const on=simulate(m,p);p.members[2].nodes=false;const off=simulate(m,p);
+  assert.ok(on.rows.every(r=>r.valid));
+  assert.equal(on.rows[1].events.filter(e=>e.label==='SP 반환 +10').length,1);
+  assert.ok(on.rows[3].events.every(e=>!e.label.startsWith('SP 반환')));
+  const b=(r,i)=>r.rows[i].events.find(e=>e.damage).bonus;
+  near(b(on,1)-b(off,1),.3);near(b(on,2),b(off,2));near(b(on,3),b(off,3));
+  assert.ok(off.rows[1].events.every(e=>!e.label.startsWith('SP 반환')));
+  // A teammate's forced Combustion can be consumed but cannot grant Fangs.
+  p.members[2].nodes=true;p.initialSp=300;
+  p.actions=[action('other burn',0,l,'battle'),action('consume',4,w,'battle')];
+  const other=simulate(m,p,{initialMeltingFlame:4}).rows[1];
+  assert.ok(other.events.some(e=>e.label==='SP 반환 +10'));near(other.events.find(e=>e.damage).bonus,0);
+});
+
+test('Gilberta gives eligible professions Ultimate Gain Efficiency, including herself',()=>{
+  const p=base('cryo'),[y,t,x,g]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.actions=[action('battery',0,t,'battle')];
+  for(const [stage,inc] of [[0,0],[1,.04],[2,.07]]){
+    p.members[3].stage=stage;p.members[3].level=[20,40,60][stage];
+    const r=simulate(m,p),energy=r.points.at(-1).energy;
+    near(energy[y],6.5);for(const id of [t,x,g])near(energy[id],6.5*(1+inc));
+  }
+  p.members[3].nodes=false;near(simulate(m,p).points.at(-1).energy[t],6.5);
+});
+
+test('Tangtang field ends only once on a controlled dive and grants talent waterspouts by promotion',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);
+  p.charged=true;p.companionBasics=false;p.initialSp=300;
+  p.actions=[action('cryo',0,t,'battle'),action('pool',2,t,'combo'),action('field',5,t,'ultimate'),
+    action('off field',9,t,'dive'),action('landing',9,y,'dive'),action('again',10,y,'dive')];
+  const run=stage=>{
+    p.members[1].stage=stage;p.members[1].level=[20,40,60,80][stage];
+    return simulate(m,p);
+  };
+  const low=run(1),mid=run(2),high=run(3);
+  for(const r of [low,mid,high]){
+    assert.match(r.rows[3].reason,/조작자 교대/);assert.ok(r.rows[4].valid&&r.rows[5].valid);
+    const events=r.rows[2].events;
+    assert.equal(events.filter(e=>e.label==='낙하 연계 파도').length,1);
+    assert.ok(events.filter(e=>e.label==='궁극기'&&e.damage).every(e=>e.time<9));
+    assert.ok(events.every(e=>!e.label.startsWith('SP 반환')));
+  }
+  const spouts=r=>r.rows[2].events.filter(e=>e.label==='풍랑의 주재자 · 용오름');
+  assert.equal(spouts(low).length,0);assert.equal(spouts(mid).length,6);assert.equal(spouts(high).length,6);
+  near(spouts(high)[0].ratio,spouts(mid)[0].ratio);near(spouts(high)[0].bonus-spouts(mid)[0].bonus,.2);
+  assert.ok(high.rows[2].events.some(e=>e.label.includes('냉기')&&e.label.includes('폭발')));
+  const noPool=simulate(m,{...p,actions:p.actions.filter(a=>a.id!=='pool')});
+  near(spouts(high)[0].ratio,2*noPool.rows.find(r=>r.id==='field').events.find(e=>e.label==='풍랑의 주재자 · 용오름').ratio);
+  const full=simulate(m,{...p,actions:p.actions.slice(0,3)});
+  assert.equal(full.rows[2].events.filter(e=>e.damage).length,9);
+});
+
+test('Camille links only after unlock; full-HP heat stacks use each promotion and owner share',()=>{
+  const p=base(),[l,c,w]=p.members.map(b=>b.id);p.companionBasics=false;
+  p.actions=[action('wing',0,c,'battle'),action('chain',0,l,'chain'),action('grenade',1.4,w,'combo'),
+    action('hunter',3.8,c,'combo'),action('ally',7,l,'battle')];
+  const run=(stage,enabled=true)=>{
+    Object.assign(p.members[1],{stage,level:[20,40,60,80][stage],nodes:enabled});
+    return simulate(m,p).rows;
+  };
+  const zero=run(0),one=run(1),two=run(2),three=run(3);
+  assert.equal(zero.at(-1).link,undefined);assert.ok(one.at(-1).link>0);
+  const selfHit=rows=>rows[3].events.filter(e=>e.damage).at(-1);
+  const allyHit=rows=>rows[4].events.find(e=>e.damage);
+  near(selfHit(two).bonus-selfHit(one).bonus,.04);near(selfHit(three).bonus-selfHit(one).bonus,.08);
+  near(allyHit(two).bonus-allyHit(one).bonus,.01);near(allyHit(three).bonus-allyHit(one).bonus,.02);
+  assert.equal(run(3,false).at(-1).link,undefined);
+});
+
+test('Xaihi Cryo damage taken checks the pre-hit state and uses her unlocked tier',()=>{
+  const p=base('cryo'),[y,t,x]=p.members.map(b=>b.id);p.companionBasics=false;p.initialSp=300;
+  p.actions=[action('crystals',0,x,'battle'),action('first',0,y,'chain'),action('second',4,y,'chain'),
+    action('cold',5,t,'battle'),action('test',8,x,'combo'),action('inside',10,y,'basic'),action('outside',16,y,'basic')];
+  const run=stage=>{
+    Object.assign(p.members[2],{stage,level:[20,40,60][stage]});
+    return simulate(m,p).rows;
+  };
+  const hit=(rows,id)=>rows.find(r=>r.id===id).events.find(e=>e.damage);
+  const zero=run(0),one=run(1),two=run(2);
+  near(hit(one,'inside').mult/hit(zero,'inside').mult,1.07);
+  near(hit(two,'inside').mult/hit(zero,'inside').mult,1.10);
+  near(hit(two,'test').mult,hit(zero,'test').mult);near(hit(two,'outside').mult,hit(zero,'outside').mult);
+  p.actions=p.actions.filter(a=>a.id!=='cold');
+  near(hit(run(2),'inside').mult,hit(run(0),'inside').mult);
 });

@@ -19,7 +19,7 @@ for(const build of plan.members){
 // The report records damage and action spans, not a stream of button presses.
 // The opening Yvonne 1–4 advanced to her recorded Final Strike without recorded damage.
 // Her 14.710s post-freeze Final Strike is attempted directly. The 15.436s combo
-// marker has no damage; keep the attempt visible even when its trigger is rejected.
+// marker has no damage; preserve it in the original input comparison.
 // Tangtang was controlled for the first chain (stagger at 9.730s), then Yvonne.
 // The last two ultimates use first/last hit anchors subject to legal cast recovery.
 // Distances, exact input times and individual critical outcomes are unknown.
@@ -60,3 +60,32 @@ for(const shift of [-.1,.1]){
   const p={...plan,actions:plan.actions.map(a=>({...a,time:+(a.time+shift).toFixed(5)}))};
   console.log('Inputs shifted',shift,summarize('recorded contacts',simulate(model,p,{companionContacts:contacts}),measured));
 }
+
+// Sensitivity only: respect the order of damage/buff-producing actions, omit the
+// zero-damage marker, and retry just time-locked inputs at the first legal ms.
+// Both the fixed 31.570s cutoff and every damage formula are identical.
+const ordered=[];
+for(const a of plan.actions){
+  if(a.kind==='combo'&&a.actor===actors.yvonne)continue;
+  let time=Math.max(a.time,ordered.at(-1)?.time??0);
+  while(time<plan.duration){
+    const candidate={...a,time};
+    const check=simulate(model,{...plan,actions:[...ordered,candidate]},{companionContacts:contacts});
+    const row=check.rows.find(r=>r.id===a.id);
+    if(row.valid||row.retryAt==null){ordered.push(candidate);break;}
+    const next=Math.ceil(row.retryAt*1000)/1000;
+    assert.ok(next>time,'A timed rejection must advance the clock');
+    time=next;
+  }
+}
+const queued=simulate(model,{...plan,actions:ordered},{companionContacts:contacts});
+console.log('Order-preserving burst sensitivity',summarize('recorded contacts',queued,measured));
+console.table(queued.rows.filter(r=>r.time!==plan.actions.find(a=>a.id===r.id).time)
+  .map(r=>({actor:model.ops[r.actor].key,kind:r.kind,planned:plan.actions.find(a=>a.id===r.id).time,earliest:r.time})));
+const queuedUlt=queued.rows.find(r=>r.actor===actors.yvonne&&r.kind==='ultimate');
+console.log('Within cutoff',queued.rows.filter(r=>r.valid).length,'/',ordered.length,'of',plan.actions.length-1,
+  'confirmed or reconstructed actions; Yvonne ultimate',queuedUlt.events.filter(e=>e.damage).length,Math.round(queuedUlt.damage));
+assert.equal(ordered.length,plan.actions.length-1);
+assert.ok(queued.rows.every(r=>r.valid));
+const replayStrike=fixedContacts.rows.find(r=>r.actor===actors.yvonne&&r.talentFinal);
+assert.ok(replayStrike?.events.some(e=>e.label==='강력한 일격'&&e.damage>0));

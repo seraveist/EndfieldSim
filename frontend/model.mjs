@@ -1,9 +1,9 @@
 import {actionProfiles} from './action-profiles.mjs';
 
-export const names = {chain:'일반 공격 체인', basic:'일반 공격', battle:'배틀 스킬', combo:'연계 스킬', ultimate:'궁극기', finisher:'처형', swap:'교대'};
+export const names = {chain:'일반 공격 체인', basic:'일반 공격', battle:'배틀 스킬', combo:'연계 스킬', ultimate:'궁극기', finisher:'처형', dive:'낙하 공격 · 착지', swap:'교대'};
 export const elements = {Fire:'열기', Cryst:'냉기', Natural:'자연', Grass:'자연', Pulse:'전기', Physical:'물리'};
 export const elementKeys = {Fire:'Heat',Cryst:'Cryo',Natural:'Nature',Grass:'Nature',Pulse:'Electric',Physical:'Physical'};
-export const tags = {chain:'평타',basic:'평타',battle:'배틀',combo:'연계',ultimate:'궁극',finisher:'처형',swap:'교대'};
+export const tags = {chain:'평타',basic:'평타',battle:'배틀',combo:'연계',ultimate:'궁극',finisher:'처형',dive:'낙하',swap:'교대'};
 export const elemAttr = {Heat:51,Cryo:53,Nature:54,Electric:52,Physical:50};
 export const limits=[20,40,60,80,90], rankCaps=[1,3,6,9,12];
 export const code = id => id.split('_').at(-1);
@@ -15,7 +15,7 @@ export function skillRow(skill,rank){
   return {...data, bb:Object.fromEntries((data.blackboard??[]).map(v=>[v.key,v.value]))};
 }
 export async function loadModel(read) {
-  const paths={attributes:'attributes',operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
+  const paths={attributes:'attributes',operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',talentEffects:'potential-and-talent-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
   const model=Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([k,p])=>[k,await read(p)])));
   model.ops={};
   await Promise.all(Object.keys(model.pilots).map(async id=>{
@@ -26,6 +26,23 @@ export async function loadModel(read) {
     model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id),actionProfile:actionProfiles[id]};
   }));
   return model;
+}
+// Each passive slot uses only its highest unlocked upgrade. Values come from the
+// pinned client's attached skill, attached buff, or skill blackboard override.
+export function combatTalents(m,b){
+  const slots=[];
+  if(!b.nodes)return slots;
+  for(const {passiveSkillNodeInfo:node} of Object.values(m.ops[b.id].growth.talentNodeMap)){
+    if(!node?.talentEffectId||node.breakStage>b.stage||slots[node.index]?.level>=node.level)continue;
+    const bb={};
+    for(const row of m.talentEffects[node.talentEffectId].dataList){
+      for(const pair of [...row.attachSkill.blackboard,...row.attachBuff.blackboard])bb[pair.key]=pair.value;
+      const mod=row.skillBbModifier;
+      if(mod.bbKey)bb[mod.bbKey]=mod.floatValue;
+    }
+    slots[node.index]={name:ko(node.name),level:node.level,bb};
+  }
+  return slots;
 }
 export function defaultBuild(m,id){
   return {id,level:90,stage:4,ranks:{basic:9,battle:9,combo:9,ultimate:9},nodes:true,potential:0,weapon:m.ops[id].defaultWeaponId,weaponLevel:1,weaponStage:0,weaponPotential:0,essence:[0,0,0],gear:['','','',''],forge:[0,0,0,0]};
@@ -116,6 +133,7 @@ export function sheet(m,b){
 export const rankData=(o,b,kind)=>skillRow(o.skills[o.pilot.skills[kind].id],b.ranks[kind]);
 export function duration(o,kind){
   if(kind==='swap')return 0;
+  if(kind==='dive')return o.actionProfile.diveRecoveryFrames/30;
   if(kind==='finisher')return o.timingProfile.finisher.seconds;
   if(kind==='chain')return o.timingProfile.sequenceSeconds;
   if(kind==='basic')return o.timingProfile.sequenceSeconds/o.chainIds.length;
