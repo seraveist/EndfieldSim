@@ -512,6 +512,26 @@ test('Crit equipment advances on landed eligible critical hits, after damage, an
   near(on.total,run(2).total);
 });
 
+test('Diagnostic hit outcomes conserve expected damage with deterministic and mixed crit histories',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);
+  p.charged=true;p.companionBasics=false;
+  p.members[0].weapon='wpn_pistol_0010';
+  p.members[0].gear=['item_equip_t4_suit_criti01_body_02','item_equip_t4_suit_criti01_hand_02','item_equip_t4_suit_criti01_edc_03',''];
+  p.actions=[action('ice',0,t,'battle'),action('freeze',1,y,'battle'),action('strike',3,y,'basic'),
+    action('drone',5,y,'combo'),action('ult',6,y,'ultimate')];
+  for(const crit of [-2,.30,2]){
+    const model={...m,ops:{...m.ops,[y]:{...m.ops[y],levels:m.ops[y].levels.map(l=>({...l,attributes:{...l.attributes,9:crit}}))}}};
+    const normal=simulate(model,p),traced=simulate(model,p,{diagnoseHits:true});
+    near(normal.total,traced.total);
+    assert.deepEqual(normal.log.filter(e=>e.damage).map(e=>e.damage),traced.log.filter(e=>e.damage).map(e=>e.damage));
+    for(const e of traced.log.filter(e=>e.damage)){
+      const chance=Math.min(1,Math.max(0,e.crit)),{ordinary,critical}=e.outcomes;
+      assert.equal(critical===null,chance===0);assert.equal(ordinary===null,chance===1);
+      near((1-chance)*(ordinary??0)+chance*(critical??0),e.damage);
+    }
+  }
+});
+
 test('Two crystal recipients retain Arts Amp independently',()=>{
   const p=base('cryo'),[y,t,x]=p.members.map(b=>b.id);
   p.companionBasics=false;p.duration=25;

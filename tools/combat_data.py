@@ -15,6 +15,11 @@ def target_profiles(enemies, client_enemies, templates):
             raise ValueError("Duplicate target ID: " + key)
         template_id = client_enemies.get(key, {}).get("attrTemplateId")
         template = templates.get(template_id, {})
+        # Both single-target validation stages use level 90. Client types 0 and 1
+        # identify the level and Max HP even when rows or attributes change order.
+        level_stats = ({a["attrType"]: a["attrValue"] for a in row["attrs"]}
+                       for row in template.get("levelDependentAttributes", []))
+        max_hp_90 = next((row[1] for row in level_stats if row.get(0) == 90 and 1 in row), None)
         wiki_mult = enemy.get("resistances", {})
         native = {element: template[field] for element, field in RESISTANCE_FIELDS.items()
                   if field in template}
@@ -22,7 +27,7 @@ def target_profiles(enemies, client_enemies, templates):
                       abs(1 - value / 100 - wiki_mult[e]) > 0.00001]
         result[key] = {"name": name, "templateId": template_id, "class": enemy.get("class"),
                        "reference": enemy.get("source"), "referenceDefenseSamples": enemy.get("def"),
-                       "clientResistancePoints": native, "referenceResistanceMultipliers": wiki_mult,
+                       "clientMaxHpAt90": max_hp_90, "clientResistancePoints": native, "referenceResistanceMultipliers": wiki_mult,
                        "disagreeingResistanceElements": sorted(mismatches),
                        "clientStaggerNodes": template.get("poiseKnotPctList"),
                        "staggerGauge": enemy.get("stagger_hp"), "staggerRecovery": enemy.get("stagger_recovery"),

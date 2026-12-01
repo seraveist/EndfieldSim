@@ -2,7 +2,7 @@
 // All damage is calculated by the production engine. Published damage is used only after simulation.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {loadModel,makePlan,weaponSlots} from '../model.mjs';
+import {loadModel,makePlan,weaponSlots,rankData} from '../model.mjs';
 import {simulate} from '../engine.mjs';
 const readJson=async path=>JSON.parse(await readFile(new URL(path,import.meta.url)));
 const fixture=await readJson('fixtures/rodin-cryo-cycle.json');
@@ -116,7 +116,7 @@ for(const [from,to] of [[0,24466],[24466,finalMs],[finalMs,fixture.duration*1000
 }
 console.log('Weapon activation times (ms)',fixture.yvonneWeaponActivationMs);
 assert.ok(fixture.yvonneWeaponActivationMs.every(t=>observed.some(([ms])=>ms===t)));
-const full=simulate(model,{...plan,actions:burst,duration:fixture.duration+5},{companionContacts:contacts});
+const full=simulate(model,{...plan,actions:burst,duration:fixture.duration+5},{companionContacts:contacts,diagnoseHits:true});
 const late=modeled(full).filter(e=>e.label==='강화 막타'||e.label==='동결 추가타');
 console.log('Terminal hits including post-cutoff diagnostics',late.map(e=>[e.time,Math.round(e.damage)]),
   'reported',fixture.finalHits.yvonne);
@@ -131,3 +131,93 @@ const strikeTime=run=>run.rows.find(r=>r.talentFinal)?.events.find(e=>e.damage)?
 console.log('Post-freeze strike with/without overlapping combo; reported (s)',
   strikeTime(fixedContacts),strikeTime(withoutSlow),fixture.observedQuickFinal.hitMs/1000,
   'reported action span start',fixture.observedQuickFinal.startMs/1000);
+
+
+// Use the two independent action-span starts. Keep the actual hit and release
+// out of the inputs, and leave the gameplay clocks and eligibility checks on.
+const quick=fixture.observedQuickFinal;
+const segmentStart=3;
+const segmentOffset=quick.startMs/1000-segmentStart;
+const localPlan={...plan,companionBasics:false,actions:[
+  {id:'apply',time:0,actor:actors.tangtang,kind:'battle'},
+  {id:'freeze',time:1,actor:actors.yvonne,kind:'battle'},
+  {id:'strike',time:segmentStart,actor:actors.yvonne,kind:'basic'},
+  {id:'slow',time:quick.overlappingGilbertaComboStartMs/1000-segmentOffset,actor:actors.aglina,kind:'combo'}
+]};
+const segment=simulate(model,localPlan);
+assert.ok(segment.rows.every(r=>r.valid));
+const segmentStrike=segment.rows.find(r=>r.talentFinal);
+console.log('Source-span segment (s)',{hit:segmentOffset+strikeTime(segment),reported:quick.hitMs/1000,
+  release:segmentOffset+segmentStrike.time+segmentStrike.duration,reportedSpanEnd:quick.endMs/1000});
+
+// Insert only those same two observed starts into the complete rotation.
+const anchoredInputs=plan.actions.map(a=>{
+  if(a.id===replayStrike.id)return {...a,time:quick.startMs/1000};
+  if(a.actor===actors.aglina&&a.kind==='combo')return {...a,time:quick.overlappingGilbertaComboStartMs/1000};
+  return a;
+});
+const anchored=simulate(model,{...plan,actions:earliestLegal(anchoredInputs)},{companionContacts:contacts});
+assert.equal(anchored.rows.length,plan.actions.length);
+assert.ok(anchored.rows.every(r=>r.valid));
+console.log('Complete replay with two source-span anchors',summarize('22 inputs, earliest legal',anchored,measured),
+  'actual modeled strike start/hit',anchored.rows.find(r=>r.talentFinal).time,strikeTime(anchored));
+
+const op=model.ops[actors.yvonne],profile=op.timingProfile.ultimateBarrage;
+const span=fixture.observedBurstActionSpans;
+const endHit=profile.end.hit/30;
+const terminalTime=late[0].time;
+const ultRow=full.rows.find(r=>r.actor===actors.yvonne&&r.kind==='ultimate');
+const opening=ultRow.time+profile.opens/30;
+const supportCuts=full.rows.filter(r=>r.actor!==actors.yvonne&&r.kind==='ultimate'&&r.time>=opening&&r.time<terminalTime);
+assert.ok(supportCuts.every(r=>r.time+r.duration<=terminalTime-endHit));
+const cutSeconds=sum(supportCuts.map(r=>model.ops[r.actor].timingProfile.skillWindows.ULT.seconds));
+const activeSeconds=rankData(op,plan.members.find(b=>b.id===actors.yvonne),'ultimate').bb.duration;
+console.log('Independent burst timing anchors (s)',{
+  modeledOpening:opening,sourceOpening:span.firstStartMs/1000,modeledTerminalStart:terminalTime-endHit,
+  sourceTerminalStart:span.terminalStartMs/1000,impactFromFirstSpan:span.firstStartMs/1000+activeSeconds+cutSeconds+endHit,
+  impactFromTerminalSpan:span.terminalStartMs/1000+endHit,reportedImpact:finalMs/1000});
+
+// Adjacent full-stack rapid shots use the same basic-attack modifiers as
+// the two finishers. Reprice those shots by the native ratios at BOTH sides
+// of the measured impact, without inserting either finisher into the run.
+const shots=ultRow.events.filter(e=>e.label==='궁극기 연사');
+const before=shots.findLast(e=>e.time<finalMs/1000),after=shots.find(e=>e.time>=finalMs/1000);
+assert.ok(before&&after&&late.length===2);
+const quote=(e,ratio)=>({expected:Math.round(e.damage*ratio/e.ratio),
+  ordinary:e.outcomes.ordinary==null?null:Math.round(e.outcomes.ordinary*ratio/e.ratio),
+  critical:e.outcomes.critical==null?null:Math.round(e.outcomes.critical*ratio/e.ratio)});
+for(const e of late){
+  console.log('Terminal damage before / after reported time and at modeled time',e.label,
+    [before,after,e].map(h=>({at:h.time,...quote(h,e.ratio),amp:h.amplification,susceptibility:h.susceptibility})));
+}
+const hp=model.targets[plan.target].clientMaxHpAt90;
+const [,measuredFirst,measuredLast]=fixture.finalHits.yvonne;
+assert.equal(fixture.damageBeforeTerminalPair+measuredFirst+measuredLast,measured);
+const damageBefore=sum(both.log.filter(e=>e.time<finalMs/1000&&e.damage).map(e=>e.damage));
+const missingBefore=fixture.damageBeforeTerminalPair-damageBefore;
+const missingEnd=measuredFirst+measuredLast-(both.total-damageBefore);
+console.log('Team damage split at reported terminal impact',{
+  before:Math.round(damageBefore),beforePct:100*damageBefore/fixture.damageBeforeTerminalPair,
+  atOrAfter:Math.round(both.total-damageBefore),missingBefore:Math.round(missingBefore),
+  missingEnd:Math.round(missingEnd),endShareOfShortfall:missingEnd/(measured-both.total)});
+
+console.log('Independent level-90 HP check',{hp,beforePair:fixture.damageBeforeTerminalPair,
+  remainingBeforeLast:hp-fixture.damageBeforeTerminalPair-measuredFirst,creditedLast:measuredLast,totalMinusHp:measured-hp});
+
+// The late paired damage levels are reported integers. Extrapolate one step
+// from the last distinct high levels before looking at the first terminal hit.
+const latePackets=observed.filter(([ms])=>ms>fixture.yvonneWeaponActivationMs.at(-1)&&ms<finalMs);
+const levels=[...new Set(latePackets.map(([,d])=>d))].sort((a,b)=>a-b);
+const high=levels.at(-1),previousHigh=levels.at(-2);
+const projectedRapid=high+(high-previousHigh);
+console.log('Last observed high / low pair and next high projected as primary terminal',
+  {high,low:latePackets.at(-1)[1],projectedRapid,projectedPrimary:Math.round(projectedRapid*late[0].ratio/before.ratio),measuredFirst});
+
+const {secondClear,nonlethal}=await readJson('fixtures/rodin-finisher-controls.json');
+assert.equal(secondClear.damageBeforePair+secondClear.pair.first+secondClear.pair.last,secondClear.totalDamage);
+const remaining=model.targets[secondClear.target].clientMaxHpAt90-secondClear.damageBeforePair-secondClear.pair.first;
+console.log('Second clear, remaining HP / credited last hit',remaining,secondClear.pair.last);
+const nativeImpactMs=endHit*1000,isolatedMs=nonlethal.hitMs-nonlethal.startMs;
+console.log('Nonlethal end action, native / observed duration to impact (ms)',nativeImpactMs,isolatedMs,
+  'no-damage marker to first rapid / drone hit (ms)',nonlethal.firstRapidHitMs-nonlethal.ultMarkerMs,
+  nonlethal.firstDroneHitMs-nonlethal.comboMarkerMs);

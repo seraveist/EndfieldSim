@@ -10,21 +10,26 @@ const frozenDuration=layers=>4.75+layers;
 // Only crit-triggered equipment needs histories. Stratify 128 deterministic
 // proc paths per hit; damage itself still uses the analytic crit expectation.
 const procSamples=128;
-function critEquipment(s,base,now,weaponEligible){
+function critEquipment(s,base,now,weaponEligible,diagnoseHits){
   const set=s.gearSets.suit_criti01,weapon=s.weaponKey==='sk_wpn_pistol_0010'?s.weapon:null;
   s.procPaths??=Array.from({length:procSamples},()=>({mi:0,miEnd:-1,artzy:[],nextArtzy:0}));
   const serial=s.procHit=(s.procHit??0)+1;
   // Permute the 128 strata differently at each successive contact.
   let hash=Math.imul(serial,0x9e3779b1);
   hash=Math.imul(hash^(hash>>>16),0x85ebca6b);
-  let damageFactor=0,attack=0,bonus=0,crit=0;
+  let damageFactor=0,attack=0,bonus=0,crit=0,ordinarySum=0,criticalSum=0;
   for(const [index,path] of s.procPaths.entries()){
     if(now>=path.miEnd-EPS)path.mi=0;
     while(path.artzy.length&&path.artzy[0]<=now+EPS)path.artzy.shift();
     const atk=base.attack+s.stats.attackPerPct*path.mi*(set?.atk_up??0);
     const dmg=base.bonus+path.artzy.length*(weapon?.cryst_dmg_up2??0)*(base.cryo?1:0);
     const chance=base.noCrit?0:clamp(base.crit+(set&&path.mi===set.max_stack?set.crit_up2:0),0,1);
-    damageFactor+=atk*(1+dmg)*(1+chance*base.cdmg);
+    const factor=atk*(1+dmg);
+    damageFactor+=factor*(1+chance*base.cdmg);
+    if(diagnoseHits){
+      ordinarySum+=factor*(1-chance);
+      criticalSum+=factor*chance*(1+base.cdmg);
+    }
     attack+=atk;bonus+=dmg;crit+=chance;
     const stratum=(Math.imul(index,(hash>>>8)|1)+hash)&(procSamples-1);
     if((stratum+.5)/procSamples>=chance)continue;
@@ -34,9 +39,11 @@ function critEquipment(s,base,now,weaponEligible){
       path.artzy.push(now+weapon.duration);path.nextArtzy=now+.1;
     }
   }
-  return {damageFactor:damageFactor/procSamples,attack:attack/procSamples,bonus:bonus/procSamples,crit:crit/procSamples};
+  return {damageFactor:damageFactor/procSamples,attack:attack/procSamples,bonus:bonus/procSamples,crit:crit/procSamples,
+    ordinaryFactor:crit<procSamples?ordinarySum/(procSamples-crit):null,
+    criticalFactor:crit>0?criticalSum/crit:null};
 }
-export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
+export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnoseHits=false}={}){
   const team=Object.fromEntries(plan.members.map(b=>{
     const o=m.ops[b.id],k=o.key;
     const reduction=(b.potential>=4&&['laevat','tangtang','ardelia','wolfgd','camille','aglina'].includes(k))?.15:(k==='seraph'&&b.potential>=2?.1:0);
@@ -207,19 +214,32 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     }
     const anthem=Math.max(0,...Object.values(team).filter(ally=>ally.o.charTypeId!==s.o.charTypeId).map(ally=>effect(ally,'differentElementAttack')));
     let attack=s.stats.attack+s.stats.attackPerPct*(teamEffect('teamSpAttack')+anthem+(options.attackPct??0));
-    let value;
+    let value,ordinaryFactor,criticalFactor;
     if(s.gearSets.suit_criti01||s.weaponKey==='sk_wpn_pistol_0010'){
-      const weighted=critEquipment(s,{attack,bonus,crit,cdmg,cryo:el==='Cryo',noCrit:options.noCrit},clock.world,!options.system&&(kind==='combo'||kind==='battle'));
-      ({attack,bonus,crit}=weighted);
+      const weighted=critEquipment(s,{attack,bonus,crit,cdmg,cryo:el==='Cryo',noCrit:options.noCrit},clock.world,!options.system&&(kind==='combo'||kind==='battle'),diagnoseHits);
+      ({attack,bonus,crit,ordinaryFactor,criticalFactor}=weighted);
       value=expectedDamage(weighted.damageFactor,ratio,plan.defense,resist,0,0)*mult;
-    }else value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
+    }else{
+      value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
+      if(diagnoseHits){
+        const factor=attack*(1+bonus);
+        ordinaryFactor=crit<1?factor:null;
+        criticalFactor=crit>0?factor*(1+cdmg):null;
+      }
+    }
+    // Conditional means across the same equipment histories as the expected hit.
+    // A zero-probability outcome has no conditional damage estimate.
+    const diagnostics=diagnoseHits?{outcomes:{
+      ordinary:ordinaryFactor==null?null:expectedDamage(ordinaryFactor,ratio,plan.defense,resist,0,0)*mult,
+      critical:criticalFactor==null?null:expectedDamage(criticalFactor,ratio,plan.defense,resist,0,0)*mult},
+      amplification:extraAmp,susceptibility:suscept}:undefined;
     r.damage+=value;totals[r.actor]+=value;
     if(r.companion)companionTotals[r.actor]+=value;
     if(!engaged&&plan.companionBasics!==false&&companionContacts==null){
       engaged=true;
       for(const ally of Object.values(team))restartCompanion(ally);
     }
-    entry(r,label,{companion:!!r.companion,damage:value,ratio,element:elemName[el],attack,defense:plan.defense,resistance:resist,crit,critBonus:cdmg,bonus,mult,breakMultiplier});
+    entry(r,label,{companion:!!r.companion,damage:value,ratio,element:elemName[el],attack,defense:plan.defense,resistance:resist,crit,critBonus:cdmg,bonus,mult,breakMultiplier,...diagnostics});
     stagger(r,options.poise);
   }
   const system=(r,v,name,el,noCrit=false)=>hit(r,v*(1+(team[r.actor].stats.attrs[87]??0)/100)*(team[r.actor].stats.attrs[49]??1),name,{element:el,noCrit,system:true});

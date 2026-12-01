@@ -48,7 +48,9 @@
     [30160,14921],[30160,15040],[30286,15040],[30391,15040],[30516,15040],[30516,15040],[30620,15040],[30620,15040],
     [30743,6016],[31512,227383],[31512,266144]
   ],
-  "observedQuickFinal": {"startMs":13513,"hitMs":14710,"damage":9754},
+  "observedQuickFinal": {"startMs":13513,"hitMs":14710,"endMs":15436,"overlappingGilbertaComboStartMs":14049,"damage":9754},
+  "observedBurstActionSpans": {"firstStartMs":17597,"terminalStartMs":30620},
+  "damageBeforeTerminalPair": 1799393,
   "yvonneWeaponActivationMs": [17701, 19705, 20660, 21262, 21760, 24466],
   "reconstructedInputs": [
     [1.322,"seraph","battle"],

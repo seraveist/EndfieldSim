@@ -34,6 +34,7 @@ def verify_combat(read, manifest):
     boss = targets["eny_0051_rodin"]
     check(boss["staggerGauge"] == 280 and boss["finisherSp"] == 100 and
           boss["clientResistancePoints"].get("Heat") == 0, "Reference target mismatch")
+    check(boss["clientMaxHpAt90"] == 2292909, "Level 90 Rhodagn Max HP mismatch")
     check(all(x == 100 for x in boss["referenceDefenseSamples"]), "Reference defense mismatch")
     attrs = rules["damage"]["levelAttributes"]
     for owner, record in pilots.items():

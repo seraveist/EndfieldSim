@@ -7,6 +7,8 @@ import {skillRow} from '../model.mjs';
 const fixture=JSON.parse(await readFile(new URL('fixtures/rodin-cycle.json',import.meta.url)));
 const record=records.find(r=>r.reportId===fixture.reportId);
 const {m,p}=scenario(record),observed=fixture.observed;
+console.log('Independent level-90 HP check',{hp:m.targets[p.target].clientMaxHpAt90,reported:record.measuredDamage,
+  totalMinusHp:record.measuredDamage-m.targets[p.target].clientMaxHpAt90});
 const driver=p.driver,profile=m.ops[driver].actionProfile;
 const opening=openingScenario(p,m,record.firstEvidencedBasic);
 // Undo other actors' independently predicted slow windows before subtracting

@@ -1,0 +1,23 @@
+{
+  "secondClear": {
+    "source": "https://zmdlogs.com/battle/btl_upload_f8d0374a0b39",
+    "target": "eny_0051_rodin",
+    "durationMs": 30540,
+    "totalDamage": 2292922,
+    "damageBeforePair": 1831462,
+    "pair": {"timeMs": 30506, "first": 156140, "last": 305320}
+  },
+  "nonlethal": {
+    "source": "https://zmdlogs.com/battle/btl_upload_bcfaef240ac7",
+    "target": "eny_0051_rodin",
+    "durationMs": 94771,
+    "skillId": "chr_0017_yvonne_ult_attack_end",
+    "startMs": 39813,
+    "hitMs": 40695,
+    "damage": 29954,
+    "ultMarkerMs": 31014,
+    "firstRapidHitMs": 31419,
+    "comboMarkerMs": 62232,
+    "firstDroneHitMs": 62333
+  }
+}
