@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from combat_data import pilot_operators, target_profiles
+from combat_data import pilot_operators, target_profiles, yvonne_basic_timing
 from effects import buff_ids, collect_buffs, equipment_effects
 from frames import read_actions
 
@@ -119,6 +119,8 @@ def build(client, reference, out):
     reference_ops = {v["id"]: v for v in load(ref / "operators.json").values() if v.get("id")}
     timing = load(ref / "basic_attacks.json")
     timing_by_id = {v["id"]: v for v in timing["operators"].values()}
+    yvonne = "chr_0017_yvonne"
+    timing_by_id[yvonne] = yvonne_basic_timing(timing_by_id[yvonne], frames[yvonne])
     # Both playable forms may share the Endministrator reference timing profile.
     admin_timing = next((v for k, v in timing["operators"].items() if k == "Endministrator"), None)
     native_skills = {key: {} for key in owners}

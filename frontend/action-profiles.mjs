@@ -33,7 +33,6 @@ export const actionProfiles = {
   },
   chr_0017_yvonne: {
     diveRecoveryFrames: 21,
-    basicSteps: [0.56667,0.5,0.7,0.03333,1.26667],
     basicExclusive: [0.7,0.7,0.73333,0.86667,1.26667],
     finisherShares: [0.1,0.9]
   },

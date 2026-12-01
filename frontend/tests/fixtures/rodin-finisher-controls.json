@@ -17,7 +17,14 @@
     "damage": 29954,
     "ultMarkerMs": 31014,
     "firstRapidHitMs": 31419,
+    "castExport": "https://zmdlogs.com/api/v1/battles/btl_upload_bcfaef240ac7/export",
+    "ordinaryFourthToFifthStartsMs": [
+      [6458,7288],[10548,11380],[43587,44376],[48691,49523],[53307,54112],
+      [64682,65495],[68599,69387],[75319,76131],[80483,81334]
+    ],
+    "fourthToFifthDuringAllyUltimatesMs": [86596,89174],
     "comboMarkerMs": 62232,
+    "nextBasicStartMs": 62333,
     "firstDroneHitMs": 62333
   }
 }

@@ -23,7 +23,9 @@ export async function loadModel(read) {
     const groups=Object.values(detail.growth.skillGroupMap);
     const skillNames=Object.fromEntries(['basic','battle','ultimate','combo'].map((k,i)=>[k,ko(groups.find(g=>g.skillGroupType===i)?.name)]));
     const chainIds=groups.find(g=>g.skillGroupType===0).skillIdList.filter(k=>/_attack\d+$/.test(k));
-    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id),actionProfile:actionProfiles[id]};
+    const profile=actionProfiles[id],frames=detail.timingProfile.basicStepFrames;
+    const actionProfile=frames?{...profile,basicSteps:frames.map(f=>f/30)}:profile;
+    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id),actionProfile};
   }));
   return model;
 }
@@ -52,7 +54,7 @@ export function makePlan(m,preset='heat'){
   const rows=preset==='heat'?[
     [0,0,'chain'],[0,1,'battle'],[1.35,2,'combo'],[3.8,1,'combo'],[4.7,0,'chain'],[7.55,3,'combo'],[10.55,0,'combo'],[11.95,3,'battle'],[13,2,'battle'],[14,0,'chain'],[18.2,0,'battle'],[23,0,'chain'],[27.85,1,'battle'],[28.9,2,'combo'],[30,0,'chain'],[33.7,1,'combo'],[36.7,0,'battle'],[40.6,0,'chain'],[44.2,0,'chain'],[46,3,'combo'],[49,0,'combo'],[51,2,'battle'],[52,0,'chain'],[56,0,'battle']
   ]:[
-    [0,2,'battle'],[0,0,'chain'],[3.2,0,'chain'],[6.4,2,'combo'],[7.6,1,'combo'],[9,1,'battle'],[11,0,'battle'],[12.5,0,'chain'],[15.7,0,'combo'],[17,3,'combo'],[21,2,'battle'],[23,0,'chain'],[26.5,0,'chain'],[30,2,'combo'],[31.5,1,'combo'],[33,1,'battle'],[39.1,0,'battle'],[40.4,0,'chain'],[44,0,'combo'],[45.5,0,'chain'],[48,1,'battle'],[50,0,'chain'],[54,0,'chain'],[58,0,'battle']
+    [0,2,'battle'],[0,0,'chain'],[3.9,0,'chain'],[7.2,2,'combo'],[8,1,'combo'],[9.1,1,'battle'],[11,0,'battle'],[12.5,0,'chain'],[15.7,0,'combo'],[17,3,'combo'],[21,2,'battle'],[23,0,'chain'],[26.9,0,'chain'],[30.2,2,'combo'],[31.5,1,'combo'],[33,1,'battle'],[39.1,0,'battle'],[40.4,0,'chain'],[44,0,'combo'],[45.5,0,'chain'],[48.8,1,'battle'],[50,0,'chain'],[54,0,'chain'],[58,0,'battle']
   ];
   return {version:1,preset,members,driver:spec.driver,duration:60,initialSp:200,charged:false,flight:0.25,target:'neutral',defense:100,actions:rows.map(([time,slot,kind],i)=>({id:'p'+i,time,actor:members[slot].id,kind}))};
 }
@@ -133,6 +135,7 @@ export function sheet(m,b){
 export const rankData=(o,b,kind)=>skillRow(o.skills[o.pilot.skills[kind].id],b.ranks[kind]);
 export function duration(o,kind){
   if(kind==='swap')return 0;
+  if(kind==='perfectDodge')return .89;
   if(kind==='dive')return o.actionProfile.diveRecoveryFrames/30;
   if(kind==='finisher')return o.timingProfile.finisher.seconds;
   if(kind==='chain')return o.timingProfile.sequenceSeconds;

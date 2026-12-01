@@ -83,6 +83,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
   function rate(lane){
     if(!phase||lane==='stage'||lane===phase.actor)return 1;
     if(phase.kind==='ultimate')return lane==='status'?1:0;
+    if(phase.kind==='perfectDodge')return .22; // Mean of the native 0.6s world curves.
     if(lane===drone&&phase.actor===byKey.yvonne?.o.id)return 1;
     return rule.clocks.comboSlowWorldFactorRepresentative;
   }
@@ -294,6 +295,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
   }
   function finisher(r,s,next){
     canFinish=false;s.nextSeq=1;s.seqUntil=-1;s.otherActionLock=0;
+    delete r.recoveryHitAt;
     const profile=s.o.actionProfile,timing=s.o.timingProfile.finisher;
     const times=profile.finisherHits??timing.hits;
     const ratio=skillRow(s.o.skills[s.o.id+'_power_attack'],s.b.ranks.basic).bb.atk_scale;
@@ -370,11 +372,17 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       },r.actor);
       const stage=basicStage(s,i,enh);
       const {times,hitRatio,native}=stage;
+      if(!enh&&i===indices.at(-1)&&r.contact!==false){
+        r.recoveryHitAt=clock[r.actor]+Math.max(0,times.at(-1)-(single?startOf(i):0));
+      }
       times.forEach((pos,j)=>next(Math.max(0,pos-(single?startOf(i):0)),()=>{
         // An opening swing can advance the animation without hitting the target.
         if(i>=replacedFrom||r.contact===false||r.interrupted)return;
         const final=i===seqs-1&&(enh||tp.finalStrikeHit==null?j===times.length-1:Math.abs(pos-tp.finalStrikeHit)<.0002);
         hit(r,hitRatio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{damageBonus:r.talentFinal?s.talents[0].bb.dmg_up:0,poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
+        // A normal attack's recovery may overlap a change of control or the
+        // attacker's battle skill once the last contact of the command landed.
+        if(!enh&&i===indices.at(-1)&&j===times.length-1)r.basicRecovery=true;
         if(enh)r.canInterrupt=j<times.length-1;
         if(enh&&i===2&&j===times.length-1)inflict('Heat',r);
         if(final)finalStrike(r,enh?tp.enhancedChain.finalStrikeSp:o.pilot.finalStrikeSp);
@@ -590,15 +598,40 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     const s=team[a.actor];if(!s)return;
     const r={...a,valid:false,events:[],damage:0,duration:duration(s.o,a.kind),spBefore:sp,stacksBefore:stacks,energyBefore:s.energy};
     rows.push(r);const fail=(reason,retryAt)=>{r.reason=reason;if(retryAt!=null)r.retryAt=retryAt;entry(r,reason);};
-    if(a.kind==='swap'){const ready=Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock),wallAt(driver,team[driver].lock));if(t+EPS<ready)return fail('조작자 행동 중',ready);control(a.actor);r.valid=true;entry(r,'조작자 교대');return;}
+    if(a.kind==='swap'){
+      const outgoing=team[driver];
+      const outgoingRow=outgoing.current;
+      const release=outgoingRow?.basicRecovery?0:wallAt(driver,outgoing.lock);
+      const ready=Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock),release);
+      if(t+EPS<ready){
+        const hit=outgoingRow?.recoveryHitAt;
+        const retry=hit>clock[driver]+EPS?Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock),Math.min(release,wallAt(driver,hit))):ready;
+        return fail('조작자 행동 중',retry);
+      }
+      control(a.actor);r.valid=true;entry(r,'조작자 교대');return;
+    }
+    // A successful dodge from a replay, with the shared client reward and the
+    // measured recovery. The timeline editor doesn't require dodge inputs.
+    if(a.kind==='perfectDodge'){
+      if(driver!==a.actor)return fail('조작자 교대 필요');
+      const ready=Math.max(buttonsFree,chainFree,wallAt(a.actor,s.lock));
+      if(t+EPS<ready)return fail('행동 중',ready);
+      r.valid=true;s.lock=clock[a.actor]+r.duration;s.otherActionLock=0;
+      if(clock[a.actor]+EPS<(s.seqUntil??-1))s.seqUntil=s.lock+.8;
+      startPhase(a.kind,a.actor,.6);recover(r,7);entry(r,'완벽 회피');return;
+    }
     const normal=['chain','basic','finisher','dive'].includes(a.kind);
     const previous=s.current;
     const canInterrupt=previous&&(
-      (a.kind==='battle'&&previous.canInterrupt)||
+      (a.kind==='battle'&&(previous.canInterrupt||previous.basicRecovery))||
       (a.kind==='combo'&&previous.kind==='battle'&&previous.extraLanded)
     );
     const ownLock=canInterrupt?0:normal?s.lock:Math.max(s.lock,s.otherActionLock??0);
-    if(ownLock>clock[a.actor]+EPS)return fail('행동 중 · '+wallAt(a.actor,ownLock).toFixed(2)+'초까지',wallAt(a.actor,ownLock));
+    if(ownLock>clock[a.actor]+EPS){
+      const hit=previous?.recoveryHitAt;
+      const retry=wallAt(a.actor,a.kind==='battle'&&hit>clock[a.actor]+EPS?Math.min(ownLock,hit):ownLock);
+      return fail('행동 중 · '+retry.toFixed(2)+'초까지',retry);
+    }
     const next=(dt,fn)=>add(clock[a.actor]+dt,0,fn,a.actor);
     if(normal){
       if(driver!==a.actor)return fail('조작자 교대 필요');
@@ -628,7 +661,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     if(sp+EPS<cost)return fail('SP 부족 · '+(cost-sp).toFixed(1));
     if(canInterrupt&&s.lock>clock[a.actor]+EPS){
       previous.interrupted=true;previous.duration=t-previous.time;pendingReleases.delete(previous);
-      if(previous.kind==='basic'||previous.kind==='chain'){s.nextSeq=1;s.seqUntil=-1;}
+      if(!previous.basicRecovery&&(previous.kind==='basic'||previous.kind==='chain')){s.nextSeq=1;s.seqUntil=-1;}
       entry(previous,'후속 스킬로 동작 종료');
     }
     r.valid=true;endPreviousPause(s);r.eligible=cost-Math.min(cost,returned);returned=Math.max(0,returned-cost);sp-=cost;

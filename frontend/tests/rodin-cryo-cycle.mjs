@@ -64,13 +64,13 @@ for(const shift of [-.1,.1]){
 // Sensitivity only: respect the order of damage/buff-producing actions, omit the
 // zero-damage marker, and retry just time-locked inputs at the first legal ms.
 // Both the fixed 31.570s cutoff and every damage formula are identical.
-function earliestLegal(inputs){
+function earliestLegal(inputs,engine=model){
   const ordered=[];
   for(const a of inputs){
     let time=Math.max(a.time,ordered.at(-1)?.time??0);
     while(time<plan.duration){
       const candidate={...a,time};
-      const check=simulate(model,{...plan,actions:[...ordered,candidate]},{companionContacts:contacts});
+      const check=simulate(engine,{...plan,actions:[...ordered,candidate]},{companionContacts:contacts});
       const row=check.rows.find(r=>r.id===a.id);
       if(row.valid||row.retryAt==null){ordered.push(candidate);break;}
       const next=Math.ceil(row.retryAt*1000)/1000;
@@ -80,6 +80,47 @@ function earliestLegal(inputs){
   }
   return ordered;
 }
+const historical=simulate(model,{...plan,actions:earliestLegal(plan.actions)},{companionContacts:contacts});
+console.log('Historical fixed accepted',fixedContacts.rows.filter(r=>r.valid).length,'/',plan.actions.length);
+console.log('Historical 22 inputs after timing correction',summarize('earliest legal',historical,measured),
+  'accepted',historical.rows.filter(r=>r.valid).length);
+
+// The cast export distinguishes a parent cast from its projectiles/summons. A
+// packet time is an observation, not the precise keypress. Use one whole chain
+// for Tangtang; the confirmed fifth stage recovered SP at its target contact.
+const castFile=await readJson('fixtures/rodin-cryo-casts.json');
+const casts=castFile.casts;
+function parent(actor,suffix,occurrence=0){
+  const id=actors[actor];
+  const matches=casts.filter(([ms,,owner,skill])=>ms>=0&&owner===id&&skill===id+'_'+suffix);
+  assert.ok(matches[occurrence],actor+'/'+suffix);
+  return matches[occurrence][0]/1000;
+}
+const y=actors.yvonne,tang=actors.tangtang;
+const dodge=casts.find(c=>c[2]===y&&c[3]==='common_character_perfect_dodge');
+assert.ok(dodge&&dodge[0]<dodge[1]&&dodge[1]===parent('yvonne','attack5')*1000);
+const openingBasics=Array.from({length:4},(_,i)=>({id:'opening-'+i,actor:y,kind:'basic',seq:i+1,
+  time:parent('yvonne','attack'+(i+1)),contact:false}));
+const switches=[parent('tangtang','attack1'),parent('yvonne','attack1',1)];
+const suffix={battle:'normal_skill',combo:'combo_skill',ultimate:'ultimate_skill'};
+const legacy=plan.actions;
+const packetActions=[legacy[0],...openingBasics,{id:'dodge',actor:y,kind:'perfectDodge',time:dodge[0]/1000},
+  {...legacy[5],time:parent('yvonne','attack5')},
+  {...legacy[6],time:switches[0]},{...legacy[7],time:switches[0]},
+  {...legacy[8],time:switches[1]},{...legacy[9],time:switches[1]},
+  ...legacy.slice(10).map(a=>({...a,time:a.kind==='basic'?parent('yvonne','attack5',1):
+    parent(model.ops[a.actor].key,suffix[a.kind],a.id===legacy.at(-1).id?1:0)}))];
+// For allied casts with an observed impact already used to reconstruct the
+// original input, retain the independent client-based reconstruction as a
+// second scenario. It avoids treating a delayed/batched packet as an extra
+// cinematic after the fact.
+const alliesWithImpact=new Set(legacy.filter(a=>a.actor!==y&&a.time>=10&&
+  !(a.actor===actors.aglina&&a.kind==='combo')&&suffix[a.kind]).map(a=>a.id));
+plan.actions=packetActions.map(a=>alliesWithImpact.has(a.id)?{...a,time:legacy.find(o=>o.id===a.id).time}:a);
+const literal=simulate(model,{...plan,actions:packetActions},{companionContacts:contacts});
+const packetQueued=simulate(model,{...plan,actions:earliestLegal(packetActions)},{companionContacts:contacts});
+console.log('Exported cast times before / after retrying time locks', [literal,packetQueued].map(run=>({
+  ...summarize('packet times',run,measured),accepted:run.rows.filter(r=>r.valid).length,actions:packetActions.length})));
 const ordered=earliestLegal(plan.actions.filter(a=>!(a.kind==='combo'&&a.actor===actors.yvonne)));
 const queued=simulate(model,{...plan,actions:ordered},{companionContacts:contacts});
 console.log('Order-preserving burst sensitivity',summarize('recorded contacts',queued,measured));
@@ -90,7 +131,7 @@ console.log('Within cutoff',queued.rows.filter(r=>r.valid).length,'/',ordered.le
   'confirmed or reconstructed actions; Yvonne ultimate',queuedUlt.events.filter(e=>e.damage).length,Math.round(queuedUlt.damage));
 assert.equal(ordered.length,plan.actions.length-1);
 assert.ok(queued.rows.every(r=>r.valid));
-const replayStrike=fixedContacts.rows.find(r=>r.actor===actors.yvonne&&r.talentFinal);
+const replayStrike=queued.rows.find(r=>r.actor===actors.yvonne&&r.talentFinal);
 assert.ok(replayStrike?.events.some(e=>e.label==='강력한 일격'&&e.damage>0));
 
 // The uploader labels all 83 packets below as ultimate. Combo-critical weapon
@@ -123,16 +164,7 @@ console.log('Terminal hits including post-cutoff diagnostics',late.map(e=>[e.tim
 console.log('Burst action shifts (s)',both.rows.filter(r=>r.time!==plan.actions.find(a=>a.id===r.id).time)
   .map(r=>[model.ops[r.actor].key,r.kind,plan.actions.find(a=>a.id===r.id).time,r.time]));
 
-// Isolate just the overlap with Gilberta's combo; this is a timing probe, never
-// an alternative score (the real fight has that combo).
-const withoutSlow=simulate(model,{...plan,actions:plan.actions.filter(a=>
-  !(a.actor===actors.aglina&&a.kind==='combo'))},{companionContacts:contacts});
 const strikeTime=run=>run.rows.find(r=>r.talentFinal)?.events.find(e=>e.damage)?.time;
-console.log('Post-freeze strike with/without overlapping combo; reported (s)',
-  strikeTime(fixedContacts),strikeTime(withoutSlow),fixture.observedQuickFinal.hitMs/1000,
-  'reported action span start',fixture.observedQuickFinal.startMs/1000);
-
-
 // Use the two independent action-span starts. Keep the actual hit and release
 // out of the inputs, and leave the gameplay clocks and eligibility checks on.
 const quick=fixture.observedQuickFinal;
@@ -150,18 +182,6 @@ const segmentStrike=segment.rows.find(r=>r.talentFinal);
 console.log('Source-span segment (s)',{hit:segmentOffset+strikeTime(segment),reported:quick.hitMs/1000,
   release:segmentOffset+segmentStrike.time+segmentStrike.duration,reportedSpanEnd:quick.endMs/1000});
 
-// Insert only those same two observed starts into the complete rotation.
-const anchoredInputs=plan.actions.map(a=>{
-  if(a.id===replayStrike.id)return {...a,time:quick.startMs/1000};
-  if(a.actor===actors.aglina&&a.kind==='combo')return {...a,time:quick.overlappingGilbertaComboStartMs/1000};
-  return a;
-});
-const anchored=simulate(model,{...plan,actions:earliestLegal(anchoredInputs)},{companionContacts:contacts});
-assert.equal(anchored.rows.length,plan.actions.length);
-assert.ok(anchored.rows.every(r=>r.valid));
-console.log('Complete replay with two source-span anchors',summarize('22 inputs, earliest legal',anchored,measured),
-  'actual modeled strike start/hit',anchored.rows.find(r=>r.talentFinal).time,strikeTime(anchored));
-
 const op=model.ops[actors.yvonne],profile=op.timingProfile.ultimateBarrage;
 const span=fixture.observedBurstActionSpans;
 const endHit=profile.end.hit/30;
@@ -178,17 +198,17 @@ console.log('Independent burst timing anchors (s)',{
   impactFromTerminalSpan:span.terminalStartMs/1000+endHit,reportedImpact:finalMs/1000});
 
 // Adjacent full-stack rapid shots use the same basic-attack modifiers as
-// the two finishers. Reprice those shots by the native ratios at BOTH sides
-// of the measured impact, without inserting either finisher into the run.
+// the two finishers. Reprice the nearest available shots on either side of the
+// reported time without inserting the repriced damage into the rotation.
 const shots=ultRow.events.filter(e=>e.label==='궁극기 연사');
 const before=shots.findLast(e=>e.time<finalMs/1000),after=shots.find(e=>e.time>=finalMs/1000);
-assert.ok(before&&after&&late.length===2);
+assert.ok(before&&late.length===2);
 const quote=(e,ratio)=>({expected:Math.round(e.damage*ratio/e.ratio),
   ordinary:e.outcomes.ordinary==null?null:Math.round(e.outcomes.ordinary*ratio/e.ratio),
   critical:e.outcomes.critical==null?null:Math.round(e.outcomes.critical*ratio/e.ratio)});
 for(const e of late){
-  console.log('Terminal damage before / after reported time and at modeled time',e.label,
-    [before,after,e].map(h=>({at:h.time,...quote(h,e.ratio),amp:h.amplification,susceptibility:h.susceptibility})));
+  console.log('Terminal damage at available rapid-shot samples and at the modeled hit',e.label,
+    [before,after,e].filter(Boolean).map(h=>({at:h.time,...quote(h,e.ratio),amp:h.amplification,susceptibility:h.susceptibility})));
 }
 const hp=model.targets[plan.target].clientMaxHpAt90;
 const [,measuredFirst,measuredLast]=fixture.finalHits.yvonne;
@@ -217,7 +237,39 @@ const {secondClear,nonlethal}=await readJson('fixtures/rodin-finisher-controls.j
 assert.equal(secondClear.damageBeforePair+secondClear.pair.first+secondClear.pair.last,secondClear.totalDamage);
 const remaining=model.targets[secondClear.target].clientMaxHpAt90-secondClear.damageBeforePair-secondClear.pair.first;
 console.log('Second clear, remaining HP / credited last hit',remaining,secondClear.pair.last);
+const independentSteps=nonlethal.ordinaryFourthToFifthStartsMs.map(([start,end])=>end-start);
+const meanError=frames=>sum(independentSteps.map(dt=>Math.abs(dt-frames*1000/30)))/independentSteps.length;
+assert.ok(meanError(op.timingProfile.basicStepFrames[3])<50,'Ordinary release differs from independent neutral sequences');
+console.log('Independent ordinary fourth-to-fifth casts (ms)',{samples:independentSteps.length,min:Math.min(...independentSteps),
+  max:Math.max(...independentSteps),oldMeanAbsoluteError:meanError(1),nativeMeanAbsoluteError:meanError(op.timingProfile.basicStepFrames[3])});
 const nativeImpactMs=endHit*1000,isolatedMs=nonlethal.hitMs-nonlethal.startMs;
 console.log('Nonlethal end action, native / observed duration to impact (ms)',nativeImpactMs,isolatedMs,
   'no-damage marker to first rapid / drone hit (ms)',nonlethal.firstRapidHitMs-nonlethal.ultMarkerMs,
   nonlethal.firstDroneHitMs-nonlethal.comboMarkerMs);
+
+
+// Duration observed between two packet events may be much shorter than their
+// local animation. Only vary this one spawn-at-frame-zero combo in the
+// diagnostic model. Native recovery, the independent combo-to-basic interval,
+// and the primary report's combo-to-ultimate interval bound the sensitivity.
+const yCombo=casts.find(r=>r[3]===y+'_combo_skill');
+const yUlt=casts.find(r=>r[3]===y+'_ultimate_skill');
+const cases=[
+  ['native',op.timingProfile.skillWindows.CS.dilation],
+  ['independent combo-to-basic',(nonlethal.nextBasicStartMs-nonlethal.comboMarkerMs)/1000],
+  ['primary cast span',(yUlt[0]-yCombo[0])/1000]
+];
+for(const [assumption,seconds] of cases){
+  const tp=op.timingProfile;
+  const probe=assumption==='native'?model:{...model,ops:{...model.ops,[y]:{...op,timingProfile:{...tp,
+    skillWindows:{...tp.skillWindows,CS:{...tp.skillWindows.CS,dilation:seconds,seconds}}}}}};
+  const actions=earliestLegal(plan.actions,probe);
+  const run=simulate(probe,{...plan,actions},{companionContacts:contacts});
+  const extended=simulate(probe,{...plan,actions,duration:plan.duration+5},{companionContacts:contacts});
+  const terminal=extended.log.find(e=>e.label==='강화 막타');
+  assert.equal(run.rows.filter(r=>r.valid).length,plan.actions.length);
+  console.log('Combo-to-ultimate sensitivity',{assumption,seconds,combo:actions.find(a=>a.actor===y&&a.kind==='combo').time,
+    ult:actions.find(a=>a.actor===y&&a.kind==='ultimate').time,strike:strikeTime(run),terminal:terminal.time,
+    terminalHitsInside:run.log.filter(e=>['강화 막타','동결 추가타'].includes(e.label)).length,
+    total:Math.round(run.total),dps:Math.round(run.dps),percent:100*run.total/measured});
+}

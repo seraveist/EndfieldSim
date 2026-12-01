@@ -89,7 +89,8 @@ try{
   await click('#scenario');await js("document.querySelector('input[name=duration]').value='20';document.querySelector('select[name=target]').value='eny_0051_rodin'");await click('#dialog form button[type=submit]');
   assert.match(await read('#live-state'),/불균형/);
   await click('#add');await js("const form=document.querySelector('#dialog form');form.elements.kind.value='finisher';form.elements.kind.dispatchEvent(new Event('change',{bubbles:true}))");
-  await js("document.querySelector('input[name=time]').value='3.12'");await click('#dialog form button[type=submit]');
+  // Probe the idle gap after Yvonne's opening chain and before her next chain.
+  await js("document.querySelector('input[name=time]').value='3.88'");await click('#dialog form button[type=submit]');
   assert.match(await read('#inspector'),/처형 기회 없음/);await click('#remove');
   assert.match(await read('#status'),/종료 밖/);assert.match(await read('#compare'),/전투 조건 다름/);
   await click('.event-mark');assert.match(await read('#inspector'),/기대 피해/);

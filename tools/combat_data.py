@@ -7,6 +7,29 @@ RESISTANCE_FIELDS = {"Physical": "physicalResistance", "Heat": "fireResistance",
                      "Nature": "naturalResistance"}
 
 
+def yvonne_basic_timing(profile, actions):
+    """Build the ordinary route separately from the talent-gated shortcut."""
+    owner = profile["id"]
+    steps, hits = [], []
+    for index in range(1, 6):
+        action = actions[f"{owner}_attack{index}"]
+        events = action["events"]
+        if index < 5:
+            next_skill = f"{owner}_attack{index+1}"
+            frames = [e["startFrame"] for e in events if e["type"] == "AllowNextSkillAction"
+                      and not e["conditionalOrNested"] and next_skill in e["parameters"]["allowedSkillIdList"]]
+            release = min(frames)
+            hit_frames = [e["startFrame"] for e in events if e["type"] == "LaunchProjectile"]
+        else:
+            release = action["exclusiveFrame"]
+            hit_frames = sorted({e["startFrame"] for e in events if e["type"] == "DamageAction"})
+        hits.append([round((sum(steps) + frame) / 30, 4) for frame in hit_frames])
+        steps.append(release + 1)
+    return {**profile, "basicStepFrames": steps, "chainHits": hits, "finalStrikeHit": hits[-1][-1],
+            "sequenceSeconds": round(sum(steps) / 30, 4),
+            "uncertain": "Client ordinary-route frames; projectile travel and player timing vary."}
+
+
 def target_profiles(enemies, client_enemies, templates):
     result = {}
     for name, enemy in enemies.items():

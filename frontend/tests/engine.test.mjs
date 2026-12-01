@@ -109,7 +109,7 @@ test('Node, full break, subsequent hit, one finisher and exact recovery have sep
 });
 test('Cold and Heat share a gauge and retain fractional poise',()=>{
   const p=base('cryo');p.target='eny_0051_rodin';const [y,t]=p.members.map(b=>b.id);
-  p.actions=[action('y',0,y,'chain'),action('change',3.1,t,'swap'),action('t',3.1,t,'chain'),action('shots',8,t,'battle')];
+  p.actions=[action('y',0,y,'chain'),action('change',3.4,t,'swap'),action('t',3.4,t,'chain'),action('shots',8,t,'battle')];
   assert.deepEqual(simulate(m,p).log.filter(e=>e.label.startsWith('불균형 수치')).map(e=>e.gauge),[263,245,243,241,239,237,235]);
   const heat=base();heat.target=p.target;heat.actions=[action('bullets',0,heat.members[2].id,'battle')];
   const hr=simulate(m,heat);near(hr.log.find(e=>e.gauge!=null).gauge,280-5/3);near(hr.points.at(-1).gauge,275);
@@ -146,10 +146,10 @@ test('A chain converts its next scheduled press if another operator breaks the t
 test('Aug 30 Rhodagn cold report reproduces the first six gauge decrements',()=>{
   const p=base('cryo');p.target='eny_0051_rodin';p.initialSp=300;const [y,t,x]=p.members.map(b=>b.id);
   // The fixture compares hit order and gauge values; the input times below are reconstructed.
-  p.actions=[action('crystals',0,x,'battle'),action('y1',0,y,'chain'),action('swap1',3.1,t,'swap'),
-    action('t1',3.1,t,'chain'),action('x',7,x,'combo'),action('t',8,t,'combo'),
-    action('swap2',9.1,y,'swap'),action('consume',9.1,y,'battle'),action('y2',10.5,y,'chain')];
-  const r=simulate(m,p);assert.ok(r.rows.every(row=>row.valid));
+  p.actions=[action('crystals',0,x,'battle'),action('y1',0,y,'chain'),action('swap1',3.4,t,'swap'),
+    action('t1',3.4,t,'chain'),action('x',7,x,'combo'),action('t',8.15,t,'combo'),
+    action('swap2',9.25,y,'swap'),action('consume',9.25,y,'battle'),action('y2',10.5,y,'chain')];
+  const r=simulate(m,p);assert.deepEqual(r.rows.filter(row=>!row.valid).map(row=>[row.id,row.reason]),[]);
   assert.deepEqual(r.log.filter(e=>e.label.startsWith('불균형 수치')).map(e=>e.gauge),[263,245,235,225,215,198]);
 });
 test('Eight pilot profiles cover all stages and conserve the finisher multiplier',()=>{
@@ -571,4 +571,47 @@ test('Bonekrusha is spent on the next Battle cast; Funeral Song targets a differ
   const st=sheet(m,p.members[0]);
   near(r.rows.find(q=>q.id==='boost').events.find(e=>e.damage).attack,st.attack+st.attackPerPct*song.atk_up);
   near(r.rows.find(q=>q.id==='ult').events.find(e=>e.damage).attack,sheet(m,p.members[3]).attack);
+});
+
+test('Yvonne ordinary fourth shot needs frame 25 to chain into her fifth shot',()=>{
+  const p=base('cryo'),y=p.driver;p.companionBasics=false;
+  p.actions=[action('a1',0,y,'basic',1),action('a2',.57,y,'basic',2),action('a3',1.07,y,'basic',3),
+    action('a4',1.77,y,'basic',4),action('early',1.81,y,'basic',5),action('a5',2.61,y,'basic',5)];
+  const r=simulate(m,p);
+  assert.equal(r.rows.find(v=>v.id==='early').valid,false);assert.ok(r.rows.at(-1).valid);
+  near(r.rows.at(-1).events.find(e=>e.damage).time,3.31);
+  const chain=simulate(m,{...p,actions:[action('whole',0,y,'chain')]}).rows[0];
+  near(chain.events.find(e=>e.label==='강력한 일격').time,3.3);
+  assert.ok(r.rows.at(-1).events.every(e=>e.time>=r.rows.at(-1).time));
+});
+
+test('An outgoing driver can swap after a landed final without duplicating its damage or SP',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);p.companionBasics=false;
+  p.actions=[action('chain',0,y,'chain'),action('early',3.2,t,'swap'),action('landed',3.3,t,'swap'),action('t',3.3,t,'basic',1)];
+  const run=simulate(m,p);assert.equal(run.rows[1].valid,false);near(run.rows[1].retryAt,3.3);
+  assert.ok(run.rows[2].valid&&run.rows[3].valid);
+  assert.equal(run.rows[0].events.filter(e=>e.label==='강력한 일격').length,1);
+  assert.equal(run.rows[0].events.filter(e=>e.label.startsWith('SP 회복')).length,1);
+});
+
+test('A battle after a normal multi-hit stage preserves the next stage and respects the last contact',()=>{
+  const p=base('cryo'),y=p.driver;p.companionBasics=false;
+  p.actions=[action('a1',0,y,'basic',1),action('a2',.57,y,'basic',2),action('early',.97,y,'battle'),
+    action('skill',1.04,y,'battle'),action('resume',2.3,y,'basic',3)];
+  const r=simulate(m,p);assert.equal(r.rows[2].valid,false);
+  assert.ok(r.rows[2].retryAt>1.03&&r.rows[2].retryAt<=1.04);
+  assert.equal(r.rows[1].events.filter(e=>e.damage).length,2);
+  assert.ok(r.rows[3].valid&&r.rows[4].valid);
+  p.actions[1].contact=false;assert.ok(!simulate(m,p).rows[3].valid);
+});
+
+test('A reported perfect dodge preserves the next stage through its recovery and rewards only the driver',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);p.companionBasics=false;p.initialSp=50;
+  p.actions=[action('basic',0,y,'basic',1),action('ally',.7,t,'perfectDodge'),action('dodge',.7,y,'perfectDodge'),
+    action('busy',1.58,y,'basic',2),action('next',1.59,y,'basic',2)];
+  const r=simulate(m,p);
+  assert.deepEqual(r.rows.map(row=>row.valid),[true,false,true,false,true]);
+  assert.equal(r.rows[2].events.filter(e=>e.label==='SP 회복 +7').length,1);
+  assert.ok(r.rows[1].events.every(e=>!e.label.startsWith('SP 회복')));
+  near(r.rows[4].spBefore,50+7+(.7+.6*.22+.29)*8);
 });
