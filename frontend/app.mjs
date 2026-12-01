@@ -1,6 +1,7 @@
 import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet} from './model.mjs';
 import {simulate} from './engine.mjs';
 
+const engineVersion=3;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -178,9 +179,9 @@ function summary(){
   $('metrics').innerHTML=[['총 기대 피해',nfmt(result.total)],['전투 시간',plan.duration+' s'],['종료 공용 SP',Number(result.sp.toFixed(1))+' / 300']].map(([l,n])=>`<div class="metric"><span>${l}</span><strong>${n}</strong></div>`).join('');
   $('contrib').innerHTML=Object.entries(result.totals).sort((a,b)=>b[1]-a[1]).map(([id,v])=>{const n=result.total?100*v/result.total:0;return `<div class="${tone(model.ops[id])}"><div class="bar-head"><span>${esc(opName(id))}</span><span class="pct">${n.toFixed(1)}%</span></div><div class="bar-bg"><div style="width:${n}%"></div></div></div>`;}).join('');
   const base=saved.baseline;
-  if(base?.plan&&base.engineVersion!==2){
+  if(base?.plan&&base.engineVersion!==engineVersion){
     const recalculated=simulate(model,base.plan);
-    Object.assign(base,{dps:recalculated.dps,total:recalculated.total,engineVersion:2});
+    Object.assign(base,{dps:recalculated.dps,total:recalculated.total,engineVersion});
     save();
   }
   if(base&&base.plan){const diff=result.dps-base.dps,sign=diff>=0?'+':'−';
@@ -216,7 +217,7 @@ $('repeat').onclick=()=>{
   });
 };
 $('add').onclick=()=>actionDialog();$('scenario').onclick=scenarioDialog;$('method').onclick=method;$('log-filter').onchange=logs;
-$('baseline').onclick=()=>{saved.baseline={engineVersion:2,title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
+$('baseline').onclick=()=>{saved.baseline={engineVersion,title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{if(b.dataset.preset===plan.preset)return;pause();plan=fetchPlan(b.dataset.preset);selected=null;cursor=0;commit();});
 $('reset').onclick=()=>modal('현재 예제 초기화',formShell('<p class="hint">현재 편성의 세팅과 타임라인을 기본 예제로 복원합니다. 저장한 비교 기준안은 유지됩니다.</p>','초기화'),()=>{plan=makePlan(model,plan.preset);selected=null;cursor=0;close();commit();});
 $('legend').innerHTML=['chain','battle','combo','ultimate','finisher','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';

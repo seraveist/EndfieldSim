@@ -161,3 +161,64 @@ test('Eight pilot profiles cover all stages and conserve the finisher multiplier
     near(profile.finisherShares.reduce((sum,f)=>sum+f,0),1);
   }
 });
+test('A 3-piece cooldown modifier leaves 85% of the base combo cooldown',()=>{
+  const p=base(),[,cam,wolf]=p.members;
+  const equip=Object.keys(m.gear).filter(id=>m.gear[id].suitID==='suit_combo_cd01');
+  // Use one body, one glove and one accessory from the same set.
+  wolf.gear=[...['_body_','_hand_','_edc_'].map(part=>equip.find(id=>id.includes(part))),''];
+  assert.ok(wolf.gear.slice(0,3).every(Boolean));
+  p.actions=[action('heat',0,cam.id,'battle'),action('combo',1,wolf.id,'combo')];
+  const withSet=simulate(m,p);
+  wolf.gear[2]='';
+  const withoutSet=simulate(m,p);
+  assert.ok(withSet.rows[1].valid&&withoutSet.rows[1].valid);
+  near(withSet.team[wolf.id].cd.combo-1,(withoutSet.team[wolf.id].cd.combo-1)*.85);
+  const bonus=result=>result.rows[1].events.find(e=>e.damage).bonus-result.team[wolf.id].stats.attrs[51]-(result.team[wolf.id].stats.attrs[33]??0);
+  near(bonus(withSet)-bonus(withoutSet),.2);
+});
+test('Skill SP recovery activates separate team ATK and set damage windows',()=>{
+  const p=base(),[driver,cam]=p.members;
+  cam.weapon='wpn_lance_0015';
+  cam.gear=['item_equip_t4_suit_atb01_body_05','item_equip_t4_suit_atb01_hand_03','item_equip_t4_suit_atb01_edc_04',''];
+  p.actions=[action('apply',0,cam.id,'battle'),action('chain',0,driver.id,'chain'),
+    action('combo',4,cam.id,'combo'),action('buffed',6,driver.id,'basic',1),
+    action('setExpired',21,driver.id,'basic',1),action('bothExpired',27,driver.id,'basic',1)];
+  const r=simulate(m,p),s=r.team[driver.id],weapon=r.team[cam.id].weapon;
+  assert.ok(r.rows.every(row=>row.valid));
+  const first=id=>r.rows.find(row=>row.id===id).events.find(e=>e.damage);
+  const before=first('chain'),during=first('buffed'),later=first('setExpired'),expired=first('bothExpired');
+  near(before.attack,s.stats.attack);
+  near(during.attack,s.stats.attack+weapon.atk_up*s.stats.attackPerPct);
+  near(later.attack,during.attack);near(expired.attack,before.attack);
+  near(during.bonus-expired.bonus,.16+weapon.fire_dmg_up);
+  near(later.bonus,expired.bonus);
+});
+test('Only a successful own skill pauses Twilight for its occupied time',()=>{
+  const p=base(),[l,c]=p.members.map(b=>b.id);p.charged=true;
+  const ult=action('ult',0,l,'ultimate');
+  const expiration=simulate(m,{...p,actions:[ult]}).team[l].ult;
+  p.actions=[ult,action('tooSoon',.1,l,'battle'),action('ally',2.2,c,'battle'),action('own',4,l,'battle'),
+    action('late',expiration+.5,l,'basic',1)];
+  const r=simulate(m,p);
+  assert.ok(!r.rows[1].valid&&r.rows.slice(2).every(a=>a.valid));
+  near(r.team[l].ult,expiration+r.rows[3].duration);
+  assert.equal(r.rows.at(-1).seqCount,4);
+});
+test('The next basic stage survives a legal own battle skill and expires after idling',()=>{
+  for(const preset of ['heat','cryo']){
+    const p=base(preset),d=p.driver;
+    const start=[action('first',0,d,'basic',1),action('skill',1,d,'battle')];
+    const s=simulate(m,{...p,actions:start}).rows[1];
+    assert.ok(s.valid);
+    const run=delay=>simulate(m,{...p,actions:[...start,action('next',s.time+s.duration+delay,d,'basic',2)]}).rows.at(-1);
+    assert.ok(run(.1).valid);assert.match(run(1).reason,/선행/);
+  }
+});
+test('Ardelia uses the displayed total, rather than one pellet per attack sequence',()=>{
+  const p=base(),a=p.members[3].id;p.driver=a;p.actions=[action('chain',0,a,'chain')];
+  const r=simulate(m,p).rows[0];
+  for(const [stage,total] of [[2,.72],[3,.95]]){
+    const hits=r.events.filter(e=>e.label==='일반 공격 '+stage+'단');
+    assert.ok(hits.length>1);near(hits.reduce((sum,e)=>sum+e.ratio,0),total);
+  }
+});

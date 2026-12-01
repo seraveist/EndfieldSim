@@ -53,7 +53,7 @@ export function weaponSlots(m,b){
 export function sheet(m,b){
   const o=m.ops[b.id],native=o.levels.find(x=>x.breakStage===b.stage&&x.level===b.level);
   if(!native)throw Error('지원 범위를 벗어난 레벨·승진 조합입니다.');
-  const attrs={...native.attributes,10:native.attributes[10]??0.5,26:native.attributes[26]??1};
+  const attrs={...native.attributes,10:native.attributes[10]??0.5,26:native.attributes[26]??1,47:native.attributes[47]??1};
   const pct={},flat={},activeSets=[],warnings=[];
   const add=(type,mod,val,mode=0)=>{
     if(!val)return;
@@ -61,6 +61,7 @@ export function sheet(m,b){
     if(mode===2)type=o.subAttrType;
     if(mod===6)pct[type]=(pct[type]??0)+val;
     else if(mod===7)flat[type]=(flat[type]??0)+val;
+    else if(mod===8)attrs[type]=(attrs[type]??1)*val;
     else attrs[type]=(attrs[type]??0)+val;
   };
   if(b.nodes)for(const n of Object.values(o.growth.talentNodeMap)){
@@ -84,11 +85,12 @@ export function sheet(m,b){
   });
   for(const [id,count] of Object.entries(counts))for(const rule of m.sets[id].list){
     if(count<rule.equipCnt)continue;
-    activeSets.push({id,name:ko(rule.suitName)});
-    applyCard(rule.skillID,skillRow(m.setSkills[rule.skillID],rule.skillLv));
-    if(id!=='suit_fire_natr01')warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
+    const row=skillRow(m.setSkills[rule.skillID],rule.skillLv);
+    activeSets.push({id,name:ko(rule.suitName),bb:row.bb});
+    applyCard(rule.skillID,row);
+    if(!['suit_fire_natr01','suit_atb01','suit_combo_cd01'].includes(id))warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
   }
-  if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&b.weapon!=='wpn_sword_0006')warnings.push(ko(w.name)+' 조건부 무기 효과');
+  if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&!['wpn_sword_0006','wpn_lance_0015','wpn_lance_0007','wpn_funnel_0013'].includes(b.weapon))warnings.push(ko(w.name)+' 조건부 무기 효과');
   const p=b.potential,k=o.key;
   if(k==='laevat'&&p>=2){add(41,5,20);add(17,5,.15);}
   if(k==='yvonne'&&p>=2){add(41,5,20);add(9,5,.07);}
@@ -97,11 +99,13 @@ export function sheet(m,b){
   if(k==='tangtang'&&p>=2){add(40,5,20);add(53,5,.1);}
   if(k==='seraph'&&p>=4)add(41,5,15);
   if(p>0)warnings.push('일부 잠재의 조건부 효과');
+  const baseAttack=attrs[2];
   for(const id of Object.keys(attrs).concat(Object.keys(flat),Object.keys(pct)).filter((x,i,a)=>a.indexOf(x)===i)){
     attrs[id]=(attrs[id]??0)*(1+(pct[id]??0))+(flat[id]??0);
   }
-  const attack=attrs[2]*(1+Math.floor(attrs[o.mainAttrType])*.005+Math.floor(attrs[o.subAttrType])*.002);
-  return {attack,attrs,activeSets,warnings,slots};
+  const attributeScale=1+Math.floor(attrs[o.mainAttrType])*.005+Math.floor(attrs[o.subAttrType])*.002;
+  const attack=attrs[2]*attributeScale;
+  return {attack,attackPerPct:baseAttack*attributeScale,attrs,activeSets,warnings,slots};
 }
 export const rankData=(o,b,kind)=>skillRow(o.skills[o.pilot.skills[kind].id],b.ranks[kind]);
 export function duration(o,kind){

@@ -18,7 +18,9 @@ jobs:
         with:
           node-version: '22'
       - name: Verify combat scenarios
-        run: node --test frontend/tests/engine.test.mjs
+        run: |
+          node --test frontend/tests/engine.test.mjs
+          node frontend/tests/compare-replays.mjs
       - name: Verify the site under its Pages project path
         env:
           PREVIEW_DIR: ${{ runner.temp }}/previews

@@ -1,6 +1,8 @@
 [
   {
     "reportId": "940e62ec14d2",
+    "openingDamageProbe": {"stage":5,"value":2933,"hitTimesMs":[6950,7049],"critical":null},
+    "firstEvidencedBasic": 5,
     "measuredDamage": 2292903,
     "previousDps": 6146.733236962982,
     "previousAccepted": 23,
@@ -63,6 +65,8 @@
   },
   {
     "reportId": "ba687565b50f",
+    "openingDamageProbe": {"stage":2,"value":1570,"hitTimesMs":[1934,2140],"critical":null},
+    "firstEvidencedBasic": 2,
     "measuredDamage": 9242917,
     "previousDps": 7370.903627275787,
     "previousAccepted": 35,
@@ -153,6 +157,7 @@
   },
   {
     "reportId": "386ce2af6e6e",
+    "firstEvidencedBasic": 2,
     "measuredDamage": 9725450,
     "previousDps": 7558.507355681274,
     "previousAccepted": 44,
