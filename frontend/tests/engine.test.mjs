@@ -25,12 +25,14 @@ test('SP shortage and exact eligibility boundary never execute a failed cast',()
   p.actions=[action('early',2.24,cam,'battle'),action('ready',2.25,cam,'battle')];
   const r=simulate(m,p);assert.match(r.rows[0].reason,/SP 부족/);near(r.rows[0].damage,0);assert.ok(r.rows[1].valid);near(r.rows[1].spBefore,100);
 });
-test('Frame-based Camille return can make an adjacent battle legal',()=>{
+test('Camille refund precedes the independent shared input release',()=>{
   const p=base();const [l,c,w,a]=p.members.map(b=>b.id);
   p.initialSp=164;p.actions=[action('first',0,c,'battle'),action('chain',0,l,'chain'),action('grenade',1.4,w,'combo'),action('cs',3.8,c,'combo')];
   const run=at=>simulate(m,{...p,actions:[...p.actions,action('test',at,a,'battle')]}).rows.at(-1);
   // Choose the initial resource so the final strike and natural regen still leave less than 100.
-  p.initialSp=124;assert.equal(run(5.36).valid,false);assert.equal(run(5.37).valid,true);
+  p.initialSp=124;
+  assert.ok(run(5.36).spBefore<100);assert.ok(run(5.37).spBefore>=100);
+  assert.match(run(5.37).reason,/공용 스킬/);assert.ok(run(5.78).valid);
 });
 test('Projectile hit opens a trigger, cooldown blocks a second input',()=>{
   const p=base();const [,c,w]=p.members.map(b=>b.id);p.flight=.25;
@@ -61,4 +63,101 @@ test('Weapon essence, promotion nodes and gear set threshold independently affec
   b.nodes=false;assert.ok(sheet(m,b).attack<start+300);b.nodes=true;
   const sample=m.rules.parties.heat.gearTest;b.gear=[...sample.pieces,''];
   assert.equal(sheet(m,b).activeSets[0].id,sample.set);b.gear[2]='';assert.equal(sheet(m,b).activeSets.length,0);
+});
+
+test('Ardelia evaluates Arts Infliction after eligible Final Strike absorption',()=>{
+  const p=base(),[l,c,,a]=p.members.map(b=>b.id);
+  p.actions=[action('heat',0,c,'battle'),action('chain',0,l,'chain'),action('combo',3.22,a,'combo')];
+  assert.ok(simulate(m,p).rows.at(-1).valid);
+  p.members[0].nodes=false;assert.match(simulate(m,p).rows.at(-1).reason,/트리거/);
+  p.actions.shift();assert.ok(simulate(m,p).rows.at(-1).valid);
+});
+test('Physical Vulnerability blocks Ardelia after Heat absorption',()=>{
+  const p=base();p.members[2]=base('cryo').members[3];p.charged=true;
+  const [l,c,g,a]=p.members.map(b=>b.id);
+  p.actions=[action('heat',0,c,'battle'),action('nature',.7,g,'ultimate'),action('lift',3,g,'combo'),
+    action('heat2',7,c,'battle'),action('chain',7,l,'chain'),action('after',10.3,a,'combo')];
+  const r=simulate(m,p);assert.ok(r.rows.slice(0,-1).every(x=>x.valid));
+  const point=r.points.findLast(x=>x.time<=10.3);
+  assert.equal(point.inf,null);assert.ok(point.stacks>0);assert.equal(point.physicalStacks,1);
+  assert.match(r.rows.at(-1).reason,/트리거/);
+});
+test('Yvonne consuming Cryo opens no Ardelia window until a later Final Strike',()=>{
+  const p=base('cryo');p.members[3]=base().members[3];p.initialSp=300;
+  const [y,t,,a]=p.members.map(b=>b.id);
+  p.actions=[action('cryo',0,t,'battle'),action('consume',1,y,'battle'),action('early',1.76,a,'combo'),
+    action('final',3,y,'chain'),action('valid',6,a,'combo')];
+  const r=simulate(m,p);assert.match(r.rows[2].reason,/트리거/);assert.ok(r.rows.at(-1).valid);
+});
+test('Node, full break, subsequent hit, one finisher and exact recovery have separate effects',()=>{
+  const p=base(),[l,c,w]=p.members.map(b=>b.id);
+  const model={...m,targets:{sample:{...m.targets.eny_0051_rodin,staggerGauge:20,staggerRecovery:4}}};
+  p.target='sample';p.initialSp=200;
+  p.actions=[action('early',0,l,'finisher'),action('heat',0,c,'battle'),action('grenade',1,w,'combo'),
+    action('finish',1.9,l,'basic',1),action('again',3.8,l,'finisher'),action('after',5.9,l,'finisher')];
+  const r=simulate(model,p),hits=r.rows[3].events.filter(e=>e.damage);
+  assert.ok(!r.rows[0].valid&&!r.rows[4].valid&&!r.rows[5].valid);
+  assert.equal(r.rows[3].executedKind,'finisher');assert.equal(r.log.filter(e=>e.node===10).length,1);
+  near(r.rows[2].events.find(e=>e.damage).breakMultiplier,1);
+  assert.deepEqual(hits.map(e=>e.time),[2.0667,3.45]);assert.ok(hits.every(e=>e.breakMultiplier===1.3));
+  near(hits[1].ratio/hits[0].ratio,4);
+  assert.equal(r.rows[3].events.filter(e=>e.label==='SP 회복 +100').length,1);
+  assert.ok(!r.rows[3].events.some(e=>e.label.includes('아델리아 연계')));
+  near(r.points.findLast(e=>e.time===5.9).gauge,20);
+  p.target='neutral';assert.ok(!simulate(model,p).log.some(e=>e.brokenUntil));
+});
+test('Cold and Heat share a gauge and retain fractional poise',()=>{
+  const p=base('cryo');p.target='eny_0051_rodin';const [y,t]=p.members.map(b=>b.id);
+  p.actions=[action('y',0,y,'chain'),action('change',3.1,t,'swap'),action('t',3.1,t,'chain'),action('shots',8,t,'battle')];
+  assert.deepEqual(simulate(m,p).log.filter(e=>e.label.startsWith('불균형 수치')).map(e=>e.gauge),[263,245,243,241,239,237,235]);
+  const heat=base();heat.target=p.target;heat.actions=[action('bullets',0,heat.members[2].id,'battle')];
+  const hr=simulate(m,heat);near(hr.log.find(e=>e.gauge!=null).gauge,280-5/3);near(hr.points.at(-1).gauge,275);
+});
+test('Both battle forms apply P1 only to the extra hit and return SP on impact',()=>{
+  for(const transformed of [false,true]){
+    const p=makePlan(m);p.charged=true;p.actions=p.actions.filter(a=>a.time<=18.2);
+    const last=p.actions.at(-1);
+    if(transformed){p.actions.splice(-1,0,action('ult',18.2,p.driver,'ultimate'));last.time=20.3;}
+    const compare=potential=>{p.members[0].potential=potential;return simulate(m,p).rows.find(r=>r.id===last.id);};
+    const a=compare(0),b=compare(1);assert.ok(a.valid&&b.valid);
+    const x=a.events.find(e=>e.label==='4스택 추가타'),z=b.events.find(e=>e.label==='4스택 추가타');
+    near(z.ratio/x.ratio,1.2);near(b.events.find(e=>e.damage).ratio,a.events.find(e=>e.damage).ratio);
+    assert.equal(b.events.find(e=>e.label==='SP 반환 +20').time,z.time);
+    assert.ok(!a.events.some(e=>e.label.startsWith('SP 반환')));
+  }
+});
+test('Enhanced manual steps equal the macro and use the four-stage sequence',()=>{
+  const p=base();p.charged=true;const l=p.driver,ult=action('ult',0,l,'ultimate');
+  p.actions=[ult,action('chain',3,l,'chain')];const macro=simulate(m,p).rows[1];
+  p.actions=[ult,...[3,3.6,4.53333,5.03333].map((t,i)=>action('b'+i,t,l,'basic',i+1)),action('bad',7,l,'basic',5)];
+  const r=simulate(m,p);assert.ok(r.rows.slice(1,-1).every(x=>x.valid));assert.ok(!r.rows.at(-1).valid);
+  const hits=r.rows.slice(1,-1).flatMap(x=>x.events.filter(e=>e.damage));
+  assert.deepEqual(hits.map(e=>e.time),macro.events.filter(e=>e.damage).map(e=>e.time));near(hits.reduce((n,e)=>n+e.damage,0),macro.damage);
+});
+test('A chain converts its next scheduled press if another operator breaks the target',()=>{
+  const p=base(),[l,c]=p.members.map(b=>b.id);p.target='small';
+  const model={...m,targets:{small:{...m.targets.eny_0051_rodin,staggerGauge:10}}};
+  p.actions=[action('chain',0,l,'chain'),action('heat',0,c,'battle')];
+  const row=simulate(model,p).rows[0];assert.equal(row.variant,'체인 중 처형');
+  assert.equal(row.events.filter(e=>e.label==='처형 시작').length,1);
+  assert.ok(!row.events.some(e=>e.label==='강력한 일격'));assert.ok(row.duration<model.ops[l].timingProfile.sequenceSeconds);
+});
+test('Aug 30 Rhodagn cold report reproduces the first six gauge decrements',()=>{
+  const p=base('cryo');p.target='eny_0051_rodin';p.initialSp=300;const [y,t,x]=p.members.map(b=>b.id);
+  // The fixture compares hit order and gauge values; the input times below are reconstructed.
+  p.actions=[action('crystals',0,x,'battle'),action('y1',0,y,'chain'),action('swap1',3.1,t,'swap'),
+    action('t1',3.1,t,'chain'),action('x',7,x,'combo'),action('t',8,t,'combo'),
+    action('swap2',9.1,y,'swap'),action('consume',9.1,y,'battle'),action('y2',10.5,y,'chain')];
+  const r=simulate(m,p);assert.ok(r.rows.every(row=>row.valid));
+  assert.deepEqual(r.log.filter(e=>e.label.startsWith('불균형 수치')).map(e=>e.gauge),[263,245,235,225,215,198]);
+});
+test('Eight pilot profiles cover all stages and conserve the finisher multiplier',()=>{
+  for(const o of Object.values(m.ops)){
+    const profile=o.actionProfile,tp=o.timingProfile;
+    assert.equal(profile.basicSteps.length,o.chainIds.length);assert.equal(profile.basicExclusive.length,profile.basicSteps.length);
+    assert.ok(Math.abs(profile.basicSteps.reduce((sum,dt)=>sum+dt,0)-tp.sequenceSeconds)<.001);
+    const times=profile.finisherHits??tp.finisher.hits;assert.equal(times.length,profile.finisherShares.length);
+    assert.ok(times.every((dt,i)=>dt>0&&dt<=tp.finisher.seconds&&(i===0||dt>=times[i-1])));
+    near(profile.finisherShares.reduce((sum,f)=>sum+f,0),1);
+  }
 });

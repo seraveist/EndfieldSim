@@ -13,9 +13,9 @@ export async function buildPreview(output){
   }
   const moduleUrl=str=>'data:text/javascript;base64,'+Buffer.from(str).toString('base64');
   const modules={};
-  for(const k of ['model','engine','app']){
+  for(const k of ['action-profiles','model','engine','app']){
     const src=(await text('frontend/'+k+'.mjs')).replaceAll("'./model.mjs'","'endfield-model'").replaceAll("'./engine.mjs'","'endfield-engine'");
-    modules['endfield-'+k]=moduleUrl(src);
+    modules['endfield-'+k]=moduleUrl(src.replaceAll("'./action-profiles.mjs'","'endfield-action-profiles'"));
   }
   const mark='data:image/svg+xml;base64,'+Buffer.from(await text('frontend/assets/mark.svg')).toString('base64');
   const html=(await text('index.html'))

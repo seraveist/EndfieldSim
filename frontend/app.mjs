@@ -37,8 +37,8 @@ const sel=(label,name,entries,value,wide=false)=>`<label class="${wide?'wide':''
 const num=(label,name,v,min,max,step=1)=>`<label>${esc(label)}<input type="number" name="${name}" value="${v}" min="${min}" max="${max}" step="${step}" required></label>`;
 const check=(label,name,yes)=>`<label class="checkbox wide"><input type="checkbox" name="${name}" ${yes?'checked':''}>${esc(label)}</label>`;
 const opOptions=()=>plan.members.map(b=>[b.id,ko(model.ops[b.id].name)]);
-const labelOf=(a)=>a.kind==='basic'?(a.seq===model.ops[a.actor].chainIds.length?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
-const skillName=(a)=>model.ops[a.actor].skillNames[a.kind]??labelOf(a);
+const labelOf=(a)=>a.executedKind==='finisher'?names.finisher:a.kind==='basic'?(a.seq===(a.seqCount??model.ops[a.actor].chainIds.length)?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
+const skillName=(a)=>a.executedKind==='finisher'?names.finisher:a.kind==='basic'?labelOf(a):model.ops[a.actor].skillNames[a.kind]??labelOf(a);
 const opName=id=>ko(model.ops[id].name);
 function modal(title,html,submit){
   pause();$('dialog-title').textContent=title;$('dialog-body').innerHTML=html;
@@ -87,7 +87,7 @@ function actionDialog(item=null,slot=plan.driver,at=cursor){
   let actor=item?.actor??slot,kind=item?.kind??'battle';
   const draw=(actor,kind,time,seq)=>{
     let body=sel('오퍼레이터','actor',opOptions(),actor)+sel('액션','kind',Object.entries(names).map(([k,v])=>[k,['battle','combo','ultimate'].includes(k)?v+' · '+model.ops[actor].skillNames[k]:v]),kind)+num('입력 시각 (초)','time',+time.toFixed(2),0,plan.duration-.01,.01);
-    if(kind==='basic')body+=sel('평타 단수','seq',optionRange(1,oById(actor).chainIds.length).map(([i])=>[i,i===oById(actor).chainIds.length?i+'단 · 강력한 일격':i+'단']),seq??1);
+    if(kind==='basic')body+=sel('평타 단수','seq',optionRange(1,oById(actor).chainIds.length).map(([i])=>[i,i===oById(actor).chainIds.length?i+'단 · 기본 형태 막타':i+'단']),seq??1);
     modal(item?'액션 편집':'액션 추가',formShell(body,item?'변경 적용':'타임라인에 추가'),f=>{
       const a={id:item?.id??freshId(),actor:f.get('actor'),kind:f.get('kind'),time:+f.get('time')};
       if(a.kind==='basic')a.seq=+f.get('seq');if(item)Object.assign(item,a);else plan.actions.push(a);selected=a.id;cursor=a.time;close();commit();
@@ -105,7 +105,7 @@ function scenarioDialog(){
   const form=$('dialog-body').querySelector('form');form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300, 자연 회복은 초당 8입니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 조작하지 않은 동료의 자동 평타는 집계에서 제외합니다.</li><li>일반 시간축으로 재생하며 연계 감속·궁극기 연출의 시계 차이, 보스 불균형·처형·무적, 일부 패시브·무기·세트의 조건부 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300, 자연 회복은 초당 8입니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 조작하지 않은 동료의 자동 평타는 집계에서 제외합니다.</li><li>일반 시간축으로 재생하며 연계 감속·궁극기 연출의 시계 차이, 보스 페이즈 전환·무적, 일부 패시브·무기·세트의 조건부 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{
@@ -123,9 +123,9 @@ function ruler(){
   region.innerHTML=`<div class="axis"><div class="axis-label">TIME / s</div><div class="rail ruler">${ticks.join('')}<i class="cursor-line"></i></div></div>`+plan.members.map(b=>{
     const blocks=result.rows.filter(r=>r.actor===b.id).map(r=>{
       const width=Math.min(Math.max(r.duration,.65),plan.duration-r.time)*100/plan.duration;
-      return `<button class="skill-block kind-${r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+skillName(r)+' · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.kind]:'!'}${r.kind==='basic'?r.seq:''}</button>`;
+      return `<button class="skill-block kind-${r.executedKind??r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+skillName(r)+' · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.executedKind??r.kind]:'!'}${r.kind==='basic'&&!r.executedKind?r.seq:''}</button>`;
     }).join('');
-    const markers=result.log.filter(e=>e.actor===b.id&&/^(SP 회복|SP 반환|열기 부착|냉기 부착|자연 부착|동결 부여|부식 부여|연소 부여|녹아내린 불꽃)/.test(e.label)).map(e=>`<button class="event-mark ${e.label.startsWith('SP')?'resource':'status-mark'}" data-source="${esc(e.id)}" data-time="${e.time}" style="left:${e.time/plan.duration*100}%" aria-label="${esc(printTime(e.time)+'초 '+e.label)}" title="${esc(printTime(e.time)+'s · '+e.label)}"></button>`).join('');
+    const markers=result.log.filter(e=>e.actor===b.id&&/^(SP 회복|SP 반환|열기 부착|냉기 부착|자연 부착|동결 부여|부식 부여|연소 부여|녹아내린 불꽃|불균형 중간|불균형 발생|불균형 회복|처형 시작|방어 불능)/.test(e.label)).map(e=>`<button class="event-mark ${e.label.startsWith('SP')?'resource':'status-mark'}" data-source="${esc(e.id)}" data-time="${e.time}" style="left:${e.time/plan.duration*100}%" aria-label="${esc(printTime(e.time)+'초 '+e.label)}" title="${esc(printTime(e.time)+'s · '+e.label)}"></button>`).join('');
     return `<div class="lane"><div class="lane-label"><img src="${pic(b.id)}" alt="">${esc(opName(b.id))}</div><div class="rail" data-actor="${b.id}">${blocks}${markers}<i class="cursor-line"></i></div></div>`;
   }).join('');
   region.querySelectorAll('.skill-block').forEach(el=>{
@@ -154,7 +154,7 @@ function inspector(){
   const row=result.rows.find(r=>r.id===selected),a=plan.actions.find(r=>r.id===selected);
   if(!row){$('inspector').innerHTML='<h2>선택한 액션</h2><p>타임라인의 바를 선택해 자원과 타격을 확인하세요. 빈 레인을 두 번 누르면 그 시각에 액션을 추가합니다.</p>';return;}
   const chips=[labelOf(row),row.valid?'정상 실행':row.reason,row.variant,'SP '+Number(row.spBefore.toFixed(1)),'궁극기 '+Number(row.energyBefore.toFixed(1)),...(byHeat()?['불꽃 '+row.stacksBefore+'스택']:[]),'기대 피해 '+nfmt(row.damage),row.note].filter(Boolean);
-  $('inspector').innerHTML=`<div class="section-row"><div><div class="kicker">ACTION DETAIL</div><span class="sel-title">${esc(opName(row.actor))} · ${esc(skillName(row))}</span></div><div class="actions"><button id="minus" aria-label="0.1초 앞당기기">−0.1 s</button><button id="plus" aria-label="0.1초 늦추기">+0.1 s</button><button id="edit">${printTime(row.time)} s · 편집</button><button id="remove">삭제</button></div></div><div class="detail-list">${chips.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')}</div><div class="eventlist">${row.events.map(e=>`<div class="log-row"><span class="time">${printTime(e.time)}s</span><span>${esc(e.element??'판정')}</span><span>${esc(e.label)}${e.damage?' · '+(100*e.ratio).toFixed(1)+'%':''}</span><span class="numeric">${e.damage?nfmt(e.damage):''}</span>${e.damage?`<details><summary>피해식</summary>공격력 ${nfmt(e.attack)} × 배율 ${(e.ratio*100).toFixed(2)}% · DEF ${e.defense} · 저항 ${e.resistance.toFixed(1)} · 치명률 ${(e.crit*100).toFixed(1)}% · 추가 치명 ${(e.critBonus*100).toFixed(1)}% · 피해 보너스 ${(e.bonus*100).toFixed(1)}% · 증폭 등 ${e.mult.toFixed(3)}배</details>`:''}</div>`).join('')}</div>`;
+  $('inspector').innerHTML=`<div class="section-row"><div><div class="kicker">ACTION DETAIL</div><span class="sel-title">${esc(opName(row.actor))} · ${esc(skillName(row))}</span></div><div class="actions"><button id="minus" aria-label="0.1초 앞당기기">−0.1 s</button><button id="plus" aria-label="0.1초 늦추기">+0.1 s</button><button id="edit">${printTime(row.time)} s · 편집</button><button id="remove">삭제</button></div></div><div class="detail-list">${chips.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')}</div><div class="eventlist">${row.events.map(e=>`<div class="log-row"><span class="time">${printTime(e.time)}s</span><span>${esc(e.element??'판정')}</span><span>${esc(e.label)}${e.damage?' · '+(100*e.ratio).toFixed(1)+'%':''}</span><span class="numeric">${e.damage?nfmt(e.damage):''}</span>${e.damage?`<details><summary>피해식</summary>공격력 ${nfmt(e.attack)} × 배율 ${(e.ratio*100).toFixed(2)}% · DEF ${e.defense} · 저항 ${e.resistance.toFixed(1)} · 치명률 ${(e.crit*100).toFixed(1)}% · 추가 치명 ${(e.critBonus*100).toFixed(1)}% · 피해 보너스 ${(e.bonus*100).toFixed(1)}% · 합산 배수 ${e.mult.toFixed(3)}배${e.breakMultiplier>1?' (불균형 ×'+e.breakMultiplier+' 포함)':''}</details>`:''}</div>`).join('')}</div>`;
   $('minus').onclick=()=>shift(a,-.1);$('plus').onclick=()=>shift(a,.1);$('edit').onclick=()=>actionDialog(a);
   $('remove').onclick=()=>{plan.actions=plan.actions.filter(v=>v.id!==selected);selected=null;commit();};
 }
@@ -171,13 +171,18 @@ function showCursor(){
   const dot=$('chart-cursor'),x=30+cursor/plan.duration*660;if(dot){dot.setAttribute('x1',x);dot.setAttribute('x2',x);}
   const p=result.points.findLast(p=>p.time<=cursor)??result.points[0],sp=Math.min(300,p.sp+(cursor-p.time)*8);
   $('sp-value').textContent=Number(sp.toFixed(1))+' / 300 SP';
-  $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(Object.keys(p.ready).some(id=>p.ready[id]>cursor)?'<span>연계 가능 <b>'+Object.keys(p.ready).filter(id=>p.ready[id]>cursor).map(opName).map(esc).join(' · ')+'</b></span>':'')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
+  $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(Object.keys(p.ready).some(id=>p.ready[id]>cursor)?'<span>연계 가능 <b>'+Object.keys(p.ready).filter(id=>p.ready[id]>cursor).map(opName).map(esc).join(' · ')+'</b></span>':'')+(p.gaugeMax?'<span>불균형 <b>'+Number(p.gauge.toFixed(2))+'/'+p.gaugeMax+'</b>'+ (cursor<p.brokenUntil?' · '+(p.canFinish?'처형 가능':'처형 사용')+' · '+printTime(p.brokenUntil)+'s까지':'')+'</span>':'')+(p.physicalStacks&&cursor<p.physicalUntil?'<span>방어 불능 <b>'+p.physicalStacks+'스택</b></span>':'')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
 }
 function summary(){
   $('dps').textContent=nfmt(result.dps);const failures=result.rows.filter(r=>!r.valid),outside=plan.actions.length-result.rows.length;
   $('metrics').innerHTML=[['총 기대 피해',nfmt(result.total)],['전투 시간',plan.duration+' s'],['종료 공용 SP',Number(result.sp.toFixed(1))+' / 300']].map(([l,n])=>`<div class="metric"><span>${l}</span><strong>${n}</strong></div>`).join('');
   $('contrib').innerHTML=Object.entries(result.totals).sort((a,b)=>b[1]-a[1]).map(([id,v])=>{const n=result.total?100*v/result.total:0;return `<div class="${tone(model.ops[id])}"><div class="bar-head"><span>${esc(opName(id))}</span><span class="pct">${n.toFixed(1)}%</span></div><div class="bar-bg"><div style="width:${n}%"></div></div></div>`;}).join('');
   const base=saved.baseline;
+  if(base?.plan&&base.engineVersion!==2){
+    const recalculated=simulate(model,base.plan);
+    Object.assign(base,{dps:recalculated.dps,total:recalculated.total,engineVersion:2});
+    save();
+  }
   if(base&&base.plan){const diff=result.dps-base.dps,sign=diff>=0?'+':'−';
     $('compare').innerHTML=`<div class="comparison"><button id="clear-base" aria-label="기준안 해제">×</button><b>기준안 대비 ${sign}${nfmt(Math.abs(diff))} DPS</b><br>${esc(base.title)} · ${base.duration}초 · ${nfmt(base.dps)} DPS<br>총 피해 차이 ${result.total>=base.total?'+':'−'}${nfmt(Math.abs(result.total-base.total))}${base.conditions!==conditions()?' · 전투 조건 다름':''}<br><button class="restore" id="restore-base">기준안 불러오기</button></div>`;
     $('restore-base').onclick=()=>modal('기준안 불러오기',formShell('<p class="hint">현재 작업을 저장하고 기준안의 편성과 타임라인을 불러옵니다. 같은 편성이면 해당 편성의 현재 편집본을 교체합니다.</p>','불러오기'),()=>{save();plan=deep(base.plan);selected=null;cursor=0;close();commit();});
@@ -211,10 +216,10 @@ $('repeat').onclick=()=>{
   });
 };
 $('add').onclick=()=>actionDialog();$('scenario').onclick=scenarioDialog;$('method').onclick=method;$('log-filter').onchange=logs;
-$('baseline').onclick=()=>{saved.baseline={title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
+$('baseline').onclick=()=>{saved.baseline={engineVersion:2,title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{if(b.dataset.preset===plan.preset)return;pause();plan=fetchPlan(b.dataset.preset);selected=null;cursor=0;commit();});
 $('reset').onclick=()=>modal('현재 예제 초기화',formShell('<p class="hint">현재 편성의 세팅과 타임라인을 기본 예제로 복원합니다. 저장한 비교 기준안은 유지됩니다.</p>','초기화'),()=>{plan=makePlan(model,plan.preset);selected=null;cursor=0;close();commit();});
-$('legend').innerHTML=['chain','battle','combo','ultimate','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';
+$('legend').innerHTML=['chain','battle','combo','ultimate','finisher','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';
 $('loading').hidden=true;$('workspace').hidden=false;refresh();
 let resizeWidth=$('timeline-scroll').clientWidth;
 $('zoom').value=zoom;

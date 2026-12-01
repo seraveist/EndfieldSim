@@ -1,7 +1,9 @@
-export const names = {chain:'일반 공격 체인', basic:'일반 공격', battle:'배틀 스킬', combo:'연계 스킬', ultimate:'궁극기', swap:'교대'};
+import {actionProfiles} from './action-profiles.mjs';
+
+export const names = {chain:'일반 공격 체인', basic:'일반 공격', battle:'배틀 스킬', combo:'연계 스킬', ultimate:'궁극기', finisher:'처형', swap:'교대'};
 export const elements = {Fire:'열기', Cryst:'냉기', Natural:'자연', Grass:'자연', Pulse:'전기', Physical:'물리'};
 export const elementKeys = {Fire:'Heat',Cryst:'Cryo',Natural:'Nature',Grass:'Nature',Pulse:'Electric',Physical:'Physical'};
-export const tags = {chain:'평타',basic:'평타',battle:'배틀',combo:'연계',ultimate:'궁극',swap:'교대'};
+export const tags = {chain:'평타',basic:'평타',battle:'배틀',combo:'연계',ultimate:'궁극',finisher:'처형',swap:'교대'};
 export const elemAttr = {Heat:51,Cryo:53,Nature:54,Electric:52,Physical:50};
 export const limits=[20,40,60,80,90], rankCaps=[1,3,6,9,12];
 export const code = id => id.split('_').at(-1);
@@ -21,7 +23,7 @@ export async function loadModel(read) {
     const groups=Object.values(detail.growth.skillGroupMap);
     const skillNames=Object.fromEntries(['basic','battle','ultimate','combo'].map((k,i)=>[k,ko(groups.find(g=>g.skillGroupType===i)?.name)]));
     const chainIds=groups.find(g=>g.skillGroupType===0).skillIdList.filter(k=>/_attack\d+$/.test(k));
-    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id)};
+    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id),actionProfile:actionProfiles[id]};
   }));
   return model;
 }
@@ -31,7 +33,7 @@ export function defaultBuild(m,id){
 export function makePlan(m,preset='heat'){
   const spec=m.rules.parties[preset], members=spec.members.map(id=>defaultBuild(m,id));
   const rows=preset==='heat'?[
-    [0,0,'chain'],[0,1,'battle'],[1.35,2,'combo'],[3.8,1,'combo'],[4,0,'chain'],[7.55,3,'combo'],[10.55,0,'combo'],[10.8,3,'battle'],[13,2,'battle'],[14,0,'chain'],[18.2,0,'battle'],[23,0,'chain'],[27.5,1,'battle'],[28.9,2,'combo'],[30,0,'chain'],[33.7,1,'combo'],[36,0,'battle'],[40.6,0,'chain'],[44.2,0,'chain'],[46,3,'combo'],[49,0,'combo'],[51,2,'battle'],[52,0,'chain'],[56,0,'battle']
+    [0,0,'chain'],[0,1,'battle'],[1.35,2,'combo'],[3.8,1,'combo'],[4,0,'chain'],[7.55,3,'combo'],[10.55,0,'combo'],[11.95,3,'battle'],[13,2,'battle'],[14,0,'chain'],[18.2,0,'battle'],[23,0,'chain'],[27.5,1,'battle'],[28.9,2,'combo'],[30,0,'chain'],[33.7,1,'combo'],[36,0,'battle'],[40.6,0,'chain'],[44.2,0,'chain'],[46,3,'combo'],[49,0,'combo'],[51,2,'battle'],[52,0,'chain'],[56,0,'battle']
   ]:[
     [0,2,'battle'],[0,0,'chain'],[3.2,0,'chain'],[6.4,2,'combo'],[7.6,1,'combo'],[9,1,'battle'],[11,0,'battle'],[12.5,0,'chain'],[15.7,0,'combo'],[17,3,'combo'],[21,2,'battle'],[23,0,'chain'],[26.5,0,'chain'],[30,2,'combo'],[31.5,1,'combo'],[33,1,'battle'],[36,0,'battle'],[37.4,0,'chain'],[41,0,'combo'],[44,0,'chain'],[48,1,'battle'],[50,0,'chain'],[54,0,'chain'],[58,0,'battle']
   ];
@@ -51,7 +53,7 @@ export function weaponSlots(m,b){
 export function sheet(m,b){
   const o=m.ops[b.id],native=o.levels.find(x=>x.breakStage===b.stage&&x.level===b.level);
   if(!native)throw Error('지원 범위를 벗어난 레벨·승진 조합입니다.');
-  const attrs={...native.attributes,10:native.attributes[10]??0.5};
+  const attrs={...native.attributes,10:native.attributes[10]??0.5,26:native.attributes[26]??1};
   const pct={},flat={},activeSets=[],warnings=[];
   const add=(type,mod,val,mode=0)=>{
     if(!val)return;
@@ -104,6 +106,7 @@ export function sheet(m,b){
 export const rankData=(o,b,kind)=>skillRow(o.skills[o.pilot.skills[kind].id],b.ranks[kind]);
 export function duration(o,kind){
   if(kind==='swap')return 0;
+  if(kind==='finisher')return o.timingProfile.finisher.seconds;
   if(kind==='chain')return o.timingProfile.sequenceSeconds;
   if(kind==='basic')return o.timingProfile.sequenceSeconds/o.chainIds.length;
   return o.timingProfile.skillWindows[{battle:'BS',combo:'CS',ultimate:'ULT'}[kind]]?.seconds??1;
