@@ -233,17 +233,20 @@ test('Overlapping combos spare the latest caster and delay the previous caster�
   near(r.rows[3].events.find(e=>e.damage).time,4.2+m.ops[c].timingProfile.skillHits.CS[0].at);
   near(r.rows[2].duration,m.ops[a].timingProfile.skillWindows.CS.seconds+.6*.95);
 });
-test('An ally ultimate stops SP and Twilight while a normal status timer keeps running',()=>{
+test('Ally cinematics pause SP, Twilight and the weapon countdown after its release',()=>{
   const p=base(),[l,c]=p.members.map(b=>b.id);
   p.initialSp=0;p.charged=true;p.members[0].weapon='wpn_sword_0006';
   const ult=action('twilight',0,l,'ultimate'),ally=action('ally',4,c,'ultimate');
   const cut=m.ops[l].timingProfile.skillWindows.ULT.seconds,otherCut=m.ops[c].timingProfile.skillWindows.ULT.seconds;
   const plain=simulate(m,{...p,duration:8,actions:[ult]});
   const probeTime=plain.team[l].ult+1;
-  const r=simulate(m,{...p,duration:24,actions:[ult,ally,action('probe',probeTime,l,'basic',1),action('later',22,l,'basic',1)]});
+  const r=simulate(m,{...p,duration:28,actions:[ult,ally,action('probe',probeTime,l,'basic',1),action('later',26,l,'basic',1)]});
   assert.ok(r.rows[2].transformed&&r.rows[3].valid);
   const bonus=row=>row.events.find(e=>e.damage).bonus;
   near(bonus(r.rows[2])-bonus(r.rows[3]),r.team[l].weapon.normal_atk_up);
+  const edges=r.log.filter(e=>e.effectKey==='ultimateBasicDamage');
+  assert.deepEqual(edges.map(e=>e.label),['무기 효과 발동','무기 효과 종료']);
+  near(edges[0].time,cut);near(edges[1].time,cut+otherCut+r.team[l].weapon.duration);
   near(plain.sp,(8-cut)*8);
   near(r.points.findLast(v=>v.time===4).sp,(4-cut)*8);
   near(r.points.findLast(v=>Math.abs(v.time-4-otherCut)<1e-5).sp,(4-cut)*8);
@@ -284,4 +287,50 @@ test('An opening basic with no target contact advances the chain without hit eff
   p.actions=[{...action('miss',0,d,'basic',1),contact:false},action('next',.4,d,'basic',2)];
   const r=simulate(m,p);
   assert.ok(r.rows.every(row=>row.valid));assert.equal(r.rows[0].damage,0);assert.ok(r.rows[1].damage>0);
+});
+
+test('Companion strikes yield to swaps and never change player resources, triggers or stagger',()=>{
+  const p=base(),[driver,ally]=p.members.map(b=>b.id);
+  p.target='eny_0051_rodin';p.duration=14;
+  p.actions=[action('engage',0,driver,'basic',1),action('swap',5,ally,'swap'),action('attack',5,ally,'basic',1)];
+  const withAllies=simulate(m,p),without=simulate(m,{...p,companionBasics:false});
+  const hits=withAllies.log.filter(e=>e.companion);
+  assert.ok(hits.some(e=>e.actor===ally&&e.time<5)&&hits.some(e=>e.actor===driver&&e.time>5));
+  assert.ok(hits.every(e=>e.actor!==(e.time<5?driver:ally)));
+  assert.deepEqual(withAllies.rows.map(r=>r.damage),without.rows.map(r=>r.damage));
+  assert.deepEqual(withAllies.log.filter(e=>!e.companion),without.log);
+  near(withAllies.total-without.total,hits.reduce((sum,e)=>sum+e.damage,0));
+  near(withAllies.sp,without.sp);
+  assert.equal(simulate(m,{...p,actions:[]}).total,0);
+});
+test('Observed ally contacts replace the AI schedule and obey [0,T) and driver ownership',()=>{
+  const p=base();p.duration=2;
+  const ally=p.members[2].id,contact={actor:ally,seq:1,component:'atk_scale',time:1};
+  const run=simulate(m,p,{companionContacts:[contact,{...contact,actor:p.driver},{...contact,time:2}]});
+  assert.equal(run.log.filter(e=>e.damage).length,1);assert.ok(run.companionTotals[ally]>0);
+  near(run.total,run.companionTotals[ally]);
+  assert.equal(simulate(m,p,{companionContacts:[]}).total,0);
+});
+test('Per-option refinement preserves legacy levels and upgrades both halves of composite options',()=>{
+  const b=base().members[0];b.gear[1]='item_equip_t4_suit_fire_natr01_hand_02';
+  b.forge[1]=2;const uniform=sheet(m,b);
+  b.forge[1]={1:2,2:2,3:2};assert.deepEqual(sheet(m,b).attrs,uniform.attrs);
+  b.forge[1]={3:2};const grouped=sheet(m,b);
+  b.forge[1]=0;const zero=sheet(m,b);
+  near(grouped.attack,zero.attack);
+  assert.ok(grouped.attrs[51]>zero.attrs[51]);near(grouped.attrs[51]-zero.attrs[51],grouped.attrs[54]-zero.attrs[54]);
+});
+test('During a transformed basic a rejected skill keeps pending hits; a successful skill cuts the macro',()=>{
+  const p=base(),lead=p.driver;p.charged=true;p.duration=9;p.companionBasics=false;
+  const start=[action('ult',0,lead,'ultimate'),action('chain',2.1,lead,'chain')];
+  const baseRun=simulate(m,{...p,actions:start}),row=baseRun.rows[1];
+  const [first,second]=row.events.filter(e=>e.label==='일반 공격 2단').map(e=>e.time);
+  const at=(first+second)/2;
+  const cancel=action('battle',at,lead,'battle');
+  const run=sp=>simulate(m,{...p,initialSp:sp,actions:[...start,cancel]});
+  const failed=run(0),success=run(200);
+  assert.equal(failed.rows[2].valid,false);near(failed.rows[1].damage,row.damage);
+  assert.ok(success.rows[2].valid&&success.rows[1].interrupted);
+  near(success.rows[1].duration,at-row.time);
+  assert.equal(success.rows[1].events.filter(e=>e.damage&&e.time>at).length,0);
 });

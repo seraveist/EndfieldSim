@@ -1,7 +1,7 @@
-import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet} from './model.mjs';
+import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet,forgeLevel} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=5;
+const engineVersion=6;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -57,7 +57,15 @@ function buildDialog(slot,working){
   const allowed=Object.values(model.ops).filter(x=>!plan.members.some((v,i)=>i!==slot&&v.id===x.id));
   const stages=model.growth.breakthrough[wr.breakthroughTemplateId].list;
   const slotNames=['방어구','글러브','부품 I','부품 II'];
-  const gearFields=b.gear.map((id,i)=>sel(slotNames[i],'gear'+i,[['','미장착'],...Object.entries(model.gear).filter(([,v])=>v.partType===[0,1,2,2][i]&&v.minWearLv<=b.level).map(([k,v])=>[k,ko(v.name)])],id)+sel('정밀 단조','forge'+i,optionRange(0,3),b.forge[i])).join('');
+  const gearFields=b.gear.map((id,i)=>{
+    const gear=model.gear[id];
+    const item=sel(slotNames[i],'gear'+i,[['','미장착'],...Object.entries(model.gear).filter(([,v])=>v.partType===[0,1,2,2][i]&&v.minWearLv<=b.level).map(([k,v])=>[k,ko(v.name)])],id);
+    return item+(gear?.displayAttrModifiers??[]).filter(a=>a.enhancedAttrValues?.length).map(a=>{
+      const attrs=gear.equipAttrModifiers.filter(v=>v.attrIndex===a.attrIndex);
+      const label=attrs.map(v=>ko(model.attributes.display[v.attrType]?.list.find(x=>x.attributeModifier===v.modifierType)?.name)).filter(Boolean).join(' / ');
+      return sel((label||'옵션 '+a.attrIndex)+' 단조','forge'+i+'-'+a.attrIndex,optionRange(0,3),forgeLevel(b.forge[i],a.attrIndex));
+    }).join('');
+  }).join('');
   const slots=weaponSlots(model,b);
   const ws=slots.map((s,i)=>sel((ko(s.row.skillName)||'무기 스킬')+' · 기질 추가','ess'+i,optionRange(0,Math.max(0,s.high-s.low)).map(([n])=>[n,'+'+n+'  (Lv.'+(s.low+n)+')']),Math.min(b.essence[i]??0,Math.max(0,s.high-s.low)))).join('');
   const stats=sheet(model,b);
@@ -74,7 +82,11 @@ function buildDialog(slot,working){
     b.weaponStage=weaponChanged?0:+f.get('weaponStage');b.weaponPotential=weaponChanged?0:+f.get('weaponPotential');b.weaponLevel=clamp(weaponChanged?1:+f.get('weaponLevel'),st[b.weaponStage].breakthroughLv,st[b.weaponStage+1]?.breakthroughLv??w.maxLv);
     b.essence=[0,1,2].map(i=>weaponChanged?0:+f.get('ess'+i)||0);
     b.essence=weaponSlots(model,b).map((s,i)=>clamp(b.essence[i],0,Math.max(0,s.high-s.low)));
-    b.gear=[0,1,2,3].map(i=>{const id=f.get('gear'+i);return id&&model.gear[id]?.minWearLv<=b.level?id:'';});b.forge=b.gear.map((id,i)=>id?+f.get('forge'+i):0);
+    const oldGear=b.gear;
+    b.gear=[0,1,2,3].map(i=>{const id=f.get('gear'+i);return id&&model.gear[id]?.minWearLv<=b.level?id:'';});b.forge=b.gear.map((id,i)=>{
+      if(!id||oldGear[i]!==id)return 0;
+      return Object.fromEntries(model.gear[id].displayAttrModifiers.map(a=>[a.attrIndex,+f.get('forge'+i+'-'+a.attrIndex)||0]));
+    });
     return b;
   };
   modal('슬롯 '+(slot+1)+' · 오퍼레이터 세팅',formShell(body,'세팅 적용'),f=>{
@@ -98,15 +110,15 @@ function actionDialog(item=null,slot=plan.driver,at=cursor){
 }
 function scenarioDialog(){
   const targets=[['neutral','중립 훈련 표적'],...Object.entries(model.targets).map(([id,t])=>[id,id==='eny_0051_rodin'?'로댄':t.name])];
-  const body=sel('표적','target',targets,plan.target,true)+num('표적 방어력','defense',plan.defense,0,9999)+num('전투 시간 (초)','duration',plan.duration,5,300)+num('시작 공용 SP','initialSp',plan.initialSp,0,300)+num('대표 비행 지연 (초)','flight',plan.flight,0,3,.01)+sel('시작 조작자','driver',opOptions(),plan.driver)+check('전원 궁극기 완충으로 시작','charged',plan.charged)+'<p class="hint">종료 시각 이후 액션은 보존됩니다. 계산에는 종료 직전까지 명중한 타격만 들어갑니다.</p>';
+  const body=sel('표적','target',targets,plan.target,true)+num('표적 방어력','defense',plan.defense,0,9999)+num('전투 시간 (초)','duration',plan.duration,5,300)+num('시작 공용 SP','initialSp',plan.initialSp,0,300)+num('대표 비행 지연 (초)','flight',plan.flight,0,3,.01)+sel('시작 조작자','driver',opOptions(),plan.driver)+check('동료 자동 평타 추정 포함','companionBasics',plan.companionBasics!==false)+check('전원 궁극기 완충으로 시작','charged',plan.charged)+'<p class="hint">종료 시각 이후 액션은 보존됩니다. 계산에는 종료 직전까지 명중한 타격만 들어갑니다.</p>';
   modal('전투 조건',formShell(body,'조건 적용'),f=>{
     for(const k of ['duration','defense','initialSp','flight'])plan[k]=+f.get(k);
-    plan.driver=f.get('driver');plan.target=f.get('target');plan.charged=f.has('charged');cursor=Math.min(cursor,plan.duration);close();commit();
+    plan.companionBasics=f.has('companionBasics');plan.driver=f.get('driver');plan.target=f.get('target');plan.charged=f.has('charged');cursor=Math.min(cursor,plan.duration);close();commit();
   });
   const form=$('dialog-body').querySelector('form');form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 조작하지 않은 동료의 자동 평타는 집계에서 제외합니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 보스 페이즈 전환·무적과 일부 패시브·무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 명중부터 단일 표적에 계속 접근할 수 있다고 가정합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 피해 포함 여부를 선택할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 보스 페이즈 전환·무적과 일부 패시브·무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{
@@ -175,6 +187,7 @@ function showCursor(){
   $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(Object.keys(p.ready).some(id=>p.ready[id]>cursor)?'<span>연계 가능 <b>'+Object.keys(p.ready).filter(id=>p.ready[id]>cursor).map(opName).map(esc).join(' · ')+'</b></span>':'')+(p.gaugeMax?'<span>불균형 <b>'+Number(p.gauge.toFixed(2))+'/'+p.gaugeMax+'</b>'+ (cursor<p.brokenUntil?' · '+(p.canFinish?'처형 가능':'처형 사용')+' · '+printTime(p.brokenUntil)+'s까지':'')+'</span>':'')+(p.physicalStacks&&cursor<p.physicalUntil?'<span>방어 불능 <b>'+p.physicalStacks+'스택</b></span>':'')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
 }
 function summary(){
+  const allyDamage=Object.values(result.companionTotals).reduce((sum,value)=>sum+value,0);
   $('dps').textContent=nfmt(result.dps);const failures=result.rows.filter(r=>!r.valid),outside=plan.actions.length-result.rows.length;
   $('metrics').innerHTML=[['총 기대 피해',nfmt(result.total)],['전투 시간',plan.duration+' s'],['종료 공용 SP',Number(result.sp.toFixed(1))+' / 300']].map(([l,n])=>`<div class="metric"><span>${l}</span><strong>${n}</strong></div>`).join('');
   $('contrib').innerHTML=Object.entries(result.totals).sort((a,b)=>b[1]-a[1]).map(([id,v])=>{const n=result.total?100*v/result.total:0;return `<div class="${tone(model.ops[id])}"><div class="bar-head"><span>${esc(opName(id))}</span><span class="pct">${n.toFixed(1)}%</span></div><div class="bar-bg"><div style="width:${n}%"></div></div></div>`;}).join('');
@@ -189,10 +202,10 @@ function summary(){
     $('restore-base').onclick=()=>modal('기준안 불러오기',formShell('<p class="hint">현재 작업을 저장하고 기준안의 편성과 타임라인을 불러옵니다. 같은 편성이면 해당 편성의 현재 편집본을 교체합니다.</p>','불러오기'),()=>{save();plan=deep(base.plan);selected=null;cursor=0;close();commit();});
     $('clear-base').onclick=()=>{delete saved.baseline;save();summary();};
   }else $('compare').innerHTML='';
-  $('status').innerHTML=`<h2 class="${failures.length?'warn':'ok'}">${failures.length?'실행 실패 '+failures.length+'건':'배치한 액션 정상'}</h2><p>${result.rows.length-failures.length} / ${result.rows.length}개 행동 실행${outside?' · 종료 밖 '+outside+'개 보존':''}</p>${failures.slice(0,3).map(r=>`<p><button class="failed" data-fail="${esc(r.id)}">${printTime(r.time)}s · ${esc(opName(r.actor)+' '+r.reason)}</button></p>`).join('')}<p>배치한 행동의 기대 피해 · 동료 자동 평타 제외</p>${result.warnings.length?'<p>'+esc(result.warnings.join(' / '))+' 일부 미반영</p>':''}`;
+  $('status').innerHTML=`<h2 class="${failures.length?'warn':'ok'}">${failures.length?'실행 실패 '+failures.length+'건':'배치한 액션 정상'}</h2><p>${result.rows.length-failures.length} / ${result.rows.length}개 행동 실행${outside?' · 종료 밖 '+outside+'개 보존':''}</p>${failures.slice(0,3).map(r=>`<p><button class="failed" data-fail="${esc(r.id)}">${printTime(r.time)}s · ${esc(opName(r.actor)+' '+r.reason)}</button></p>`).join('')}<p>${plan.companionBasics===false?'동료 자동 평타 제외':'배치 행동 '+nfmt(result.total-allyDamage)+' · 동료 연속 공격 추정 '+nfmt(allyDamage)}</p>${result.warnings.length?'<p>'+esc(result.warnings.join(' / '))+' 일부 미반영</p>':''}`;
   $('status').querySelectorAll('[data-fail]').forEach(b=>b.onclick=()=>select(b.dataset.fail));
 }
-function conditions(){return JSON.stringify([plan.target,plan.defense,plan.duration,plan.initialSp,plan.flight,plan.charged]);}
+function conditions(){return JSON.stringify([plan.target,plan.defense,plan.duration,plan.initialSp,plan.flight,plan.charged,plan.companionBasics!==false]);}
 function logs(){
   const mode=$('log-filter').value,invalid=new Set(result.rows.filter(r=>!r.valid).map(r=>r.id));
   const events=result.log.filter(e=>mode==='all'||mode==='damage'&&e.damage!=null||mode==='resource'&&!e.damage&&!invalid.has(e.id)||mode==='fail'&&invalid.has(e.id));

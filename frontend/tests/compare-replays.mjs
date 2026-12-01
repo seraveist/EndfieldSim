@@ -84,3 +84,12 @@ const olderHits=records.filter(record=>record.openingDamageProbe).map(record=>{
     modeledNonCrit:Math.round(nonCrit(hit)),modeledCrit:Math.round(nonCrit(hit)*(1+hit.critBonus))};
 });
 console.table(olderHits);
+
+// Compare complete self-weapon windows on the other uploads. Later activations
+// are right-censored by the encounter ending and have no observable expiry.
+for(const [reportId,observedEnd] of [['ba687565b50f',42.801],['386ce2af6e6e',52.198]]){
+  const {m,p}=scenario(records.find(record=>record.reportId===reportId));
+  const expiry=simulate(m,p).log.find(e=>e.effectKey==='ultimateBasicDamage'&&e.label==='무기 효과 종료');
+  assert.ok(expiry&&Math.abs(expiry.time-observedEnd)<.6,reportId+' weapon expiry');
+  console.log('Independent weapon expiry',reportId,expiry.time,'/',observedEnd);
+}

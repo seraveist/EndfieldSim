@@ -168,3 +168,54 @@ assert.ok(Math.abs(sensitivity[2].firstFour-observed.firstFourStackMarker)<.002)
 const wolf=result.rows.find(r=>m.ops[r.actor].key==='wolfgd'&&r.kind==='ultimate');
 assert.ok(wolf.valid);
 console.log('Wulfgard ultimate at',wolf.time,'hits:',wolf.events.filter(e=>e.label==='궁극기'&&e.damage).map(e=>e.time));
+
+// The original 53 inferred presses remain the control. Only the two ambiguous
+// inputs are reconstructed here; the final contact time is used to infer a press.
+const maxRanks={basic:12,battle:12,combo:12,ultimate:12};
+const all12={...fullCycle,members:p.members.map(b=>({...b,ranks:maxRanks}))};
+const partial={actor:driver,kind:'basic',seq:fixture.partialBasic.seq,time:fixture.partialBasic.time,id:'partial'};
+const corrected={...all12,actions:all12.actions.map((a,i)=>i===all12.actions.length-1?{...a,time:fixture.finalComboEstimatedInput}:a).concat(partial)};
+const contacts=Object.entries(fixture.companionContactsMs).flatMap(([op,groups])=>
+  Object.entries(groups).flatMap(([tag,times])=>{
+    const [seq,component]=tag.split('/');
+    return times.map(ms=>({actor:ids[op],time:ms/1000,seq:Number(seq),component}));
+  }));
+const totalCompanions=run=>Object.values(run.companionTotals).reduce((sum,v)=>sum+v,0);
+const describe=(mode,run)=>({mode,inputs:run.rows.length,accepted:run.rows.filter(r=>r.valid).length,
+  hits:run.log.filter(e=>e.companion).length,companionDamage:Math.round(totalCompanions(run)),
+  party:Math.round(run.total),dps:Math.round(run.dps),signedErrorPct:+((run.total/record.measuredDamage-1)*100).toFixed(2)});
+const modelOnly=simulate(controlled,all12);
+const observedContacts=simulate(controlled,corrected,{companionContacts:contacts});
+console.table([
+  describe('same 53, no AI',simulate(controlled,{...all12,companionBasics:false})),
+  describe('same 53, continuous AI',modelOnly),
+  describe('same 53, observed AI contacts',simulate(controlled,all12,{companionContacts:contacts})),
+  describe('54, continuous AI',simulate(controlled,corrected)),
+  describe('54, no AI',simulate(controlled,{...corrected,companionBasics:false})),
+  describe('54, observed AI contacts',observedContacts)
+]);
+assert.ok(observedContacts.rows.every(r=>r.valid));
+const partialRow=observedContacts.rows.find(r=>r.id===partial.id);
+const partialHits=partialRow.events.filter(e=>e.damage);
+assert.equal(partialHits.length,1);assert.ok(partialRow.interrupted);
+assert.ok(Math.abs(partialHits[0].time-fixture.partialBasic.observedHit)<.002);
+assert.equal(metrics(observedContacts).basicHits,19);
+const last=observedContacts.rows.filter(r=>r.actor===driver&&r.kind==='combo').at(-1);
+const contact=last.events.find(e=>e.damage);
+assert.ok(contact&&Math.abs(contact.time-observed.finalComboHit)<.002);
+assert.ok(!simulate(controlled,{...corrected,duration:contact.time}).log.some(e=>e.id===last.id&&e.damage));
+assert.equal(observedContacts.log.filter(e=>e.companion).length,106);
+console.table(Object.entries(fixture.weaponWindows).flatMap(([key,windows])=>{
+  const edges=observedContacts.log.filter(e=>e.effectKey===key);
+  const starts=edges.filter(e=>e.label==='무기 효과 발동');
+  assert.equal(starts.length,windows.length);
+  return windows.map(([on,off],i)=>{
+    const end=edges.find(e=>e.label==='무기 효과 종료'&&e.time>starts[i].time);
+    return {key,on,modeledOn:starts[i].time,off,modeledOff:end?.time??null,nextApplication:starts[i+1]?.time??null};
+  });
+}));
+console.table(Object.entries(observedContacts.totals).map(([id,value])=>({op:m.ops[id].key,total:Math.round(value),companion:Math.round(observedContacts.companionTotals[id])})));
+console.table([0,1,2,3].map(forge=>{
+  const members=corrected.members.map(b=>b.id===driver?{...b,forge:b.gear.map(()=>forge)}:b);
+  return describe('lead forge +'+forge,simulate(controlled,{...corrected,members},{companionContacts:contacts}));
+}));

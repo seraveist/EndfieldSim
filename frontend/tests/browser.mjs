@@ -77,8 +77,15 @@ try{
   await click('#remove');await click('[data-preset=cryo]');await waitFor("document.querySelector('.op-name').textContent==='이본'");await waitFor("Array.from(document.querySelectorAll('.op-art')).every(x=>x.complete && x.naturalWidth===120)");
   await click('[data-slot="0"]');
   await js("(()=>{const s=document.querySelector('select[name=weapon]');s.value='wpn_pistol_0010';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  const selectBuild=(name,value)=>js(`(()=>{const s=document.querySelector('#dialog form').elements.namedItem(${JSON.stringify(name)});s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  await selectBuild('gear1','item_equip_t4_suit_fire_natr01_hand_02');
+  await selectBuild('forge1-1','1');await selectBuild('forge1-3','3');
   await click('#dialog form button[type=submit]');const modified=await read('#dps');
   await call('Page.reload');await waitFor(ready);assert.equal(await read('#dps'),modified);assert.match(await read('#party'),/이본/);
+  await click('[data-slot="0"]');
+  assert.equal(await js("document.querySelector('[name=forge1-1]').value"),'1');
+  assert.equal(await js("document.querySelector('[name=forge1-3]').value"),'3');
+  await click('#close');
   await click('#scenario');await js("document.querySelector('input[name=duration]').value='20';document.querySelector('select[name=target]').value='eny_0051_rodin'");await click('#dialog form button[type=submit]');
   assert.match(await read('#live-state'),/불균형/);
   await click('#add');await js("const form=document.querySelector('#dialog form');form.elements.kind.value='finisher';form.elements.kind.dispatchEvent(new Event('change',{bubbles:true}))");

@@ -4,19 +4,18 @@ const model=await loadModel(async p=>JSON.parse(await readFile(new URL('../../da
 export const records=JSON.parse(await readFile(new URL('fixtures/heat-replays.json',import.meta.url)));
 
 export function scenario(record){
-  const m={...model,gear:{...model.gear}},p=makePlan(m);
+  const m={...model},p=makePlan(m);
   Object.assign(p,{duration:record.duration,target:record.target,charged:true,members:JSON.parse(JSON.stringify(record.build))});
   for(const b of p.members){
-    b.gear=b.gear.map((id,slot)=>{
-      // Reports can specify a different refinement level for each affix of the same item.
-      const gear=JSON.parse(JSON.stringify(m.gear[id])),key=b.id+'/'+slot+'/'+id;
-      gear.equipAttrModifiers.forEach((attr,i)=>{
+    b.forge=b.gear.map((id,slot)=>{
+      const levels={};
+      m.gear[id].equipAttrModifiers.forEach((attr,i)=>{
         const level=record.forgeLevels[b.id][slot][i];
         if(!Number.isInteger(level)||attr.attrValues[level]==null)throw Error('Unknown refinement '+id);
-        attr.attrValues=Array(4).fill(attr.attrValues[level]);
+        if(levels[attr.attrIndex]!=null&&levels[attr.attrIndex]!==level)throw Error('Conflicting refinement '+id);
+        levels[attr.attrIndex]=level;
       });
-      m.gear[key]=gear;
-      return key;
+      return levels;
     });
   }
   p.actions=record.actions.map(([time,key,kind,seq],id)=>({time,actor:p.members.find(b=>m.ops[b.id].key===key).id,kind,seq,id}));

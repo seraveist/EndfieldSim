@@ -15,7 +15,7 @@ export function skillRow(skill,rank){
   return {...data, bb:Object.fromEntries((data.blackboard??[]).map(v=>[v.key,v.value]))};
 }
 export async function loadModel(read) {
-  const paths={operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
+  const paths={attributes:'attributes',operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
   const model=Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([k,p])=>[k,await read(p)])));
   model.ops={};
   await Promise.all(Object.keys(model.pilots).map(async id=>{
@@ -50,6 +50,12 @@ export function weaponSlots(m,b){
     return {key,rank,low,high:Math.min(9,high),row:skillRow(m.weaponSkills[key],rank)};
   });
 }
+// Older plans store one level per item. New plans key each refinable option by
+// attrIndex so a dual-element option upgrades both native modifiers together.
+export function forgeLevel(slot,index){
+  const level=typeof slot==='number'?slot:slot?.[index];
+  return Number.isInteger(level)?clamp(level,0,3):0;
+}
 export function sheet(m,b){
   const o=m.ops[b.id],native=o.levels.find(x=>x.breakStage===b.stage&&x.level===b.level);
   if(!native)throw Error('지원 범위를 벗어난 레벨·승진 조합입니다.');
@@ -81,7 +87,7 @@ export function sheet(m,b){
   b.gear.forEach((id,i)=>{
     const g=m.gear[id];if(!g)return;
     if(g.suitID)counts[g.suitID]=(counts[g.suitID]??0)+1;
-    for(const a of g.equipAttrModifiers)add(a.attrType,a.modifierType,a.attrValues[b.forge[i]],a.modifyAttributeType);
+    for(const a of g.equipAttrModifiers)add(a.attrType,a.modifierType,a.attrValues[forgeLevel(b.forge?.[i],a.attrIndex)],a.modifyAttributeType);
   });
   for(const [id,count] of Object.entries(counts))for(const rule of m.sets[id].list){
     if(count<rule.equipCnt)continue;
