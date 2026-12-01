@@ -20,6 +20,7 @@ export const actionProfiles = {
     finisherShares: [0.05,0.05,0.05,0.05,0.05,0.05,0.7]
   },
   chr_0016_laevat: {
+    comboFormPause: 58/30,
     basicSteps: [0.39967,0.64667,0.48333,0.81667,1.16667],
     basicExclusive: [0.59967,0.94667,0.81667,1.25,1.43333],
     ultimateSteps: [0.6,0.93333,0.5,1.2],
@@ -43,6 +44,7 @@ export const actionProfiles = {
     finisherShares: [0.3,0.7]
   },
   chr_0033_camille: {
+    pursuitSlowdowns: [[0,0.9],[52/30+0.26,0.5]],
     basicSteps: [0.51333,0.59933,0.50667,0.76667,1.65],
     basicExclusive: [0.54667,0.73267,0.70667,1,1.65],
     finisherShares: [0.1,0.05,0.05,0.05,0.05,0.05,0.65]

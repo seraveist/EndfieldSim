@@ -240,7 +240,8 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
       // Laevatain's strikes and projectile entities use the native per-hit key.
       const hitRatio=o.key==='laevat'?native.atk_scale:totalRatio/times.length;
       times.forEach((pos,j)=>next(Math.max(0,pos-(r.kind==='basic'?startOf(i):0)),()=>{
-        if(i>=replacedFrom)return;
+        // An opening swing can advance the animation without hitting the target.
+        if(i>=replacedFrom||r.contact===false)return;
         const final=i===seqs-1&&(enh||tp.finalStrikeHit==null?j===times.length-1:Math.abs(pos-tp.finalStrikeHit)<.0002);
         hit(r,hitRatio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
         if(enh&&i===2&&j===times.length-1)inflict('Heat',r);
@@ -261,6 +262,14 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
         if(s.weaponKey==='sk_wpn_lance_0007')apply(r,'teamHeatSusceptDamage',s.weapon.dmg_up2,s.weapon.duration2);},null,bb.poise);
       if(k==='camille'&&enh){
         const v=skillRow(s.o.skills[s.o.id+'_combo_skill_2'],s.b.ranks.combo).bb;
+        // Hunter Pursuit uses two ComboSkill slowdowns, including prior hit stops before frame 52.
+        for(const [delay,seconds] of s.o.actionProfile.pursuitSlowdowns){
+          const begin=()=>{
+            startPhase('combo',r.actor,seconds);
+            buttonsFree=Math.max(buttonsFree,t+seconds);
+          };
+          if(delay===0)begin();else next(delay,begin);
+        }
         const times=[20/30,33/30+.06,49/30+.16,70/30+.26];
         times.forEach((dt,i)=>next(dt,()=>{
           hit(r,v['atk_scale_2_'+(i+1)]*(p>=3?1.3:1),'사냥꾼의 추격 '+(i+1)+'타',{kind:'combo',poise:[0,v.poise,0,v.poise_2][i]});
@@ -277,17 +286,21 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
       if(k==='laevat'){
         const empowered=stacks===4;if(empowered){stacks=0;r.variant='4스택 강화형';}
         const extraHit=(dt,v,energy)=>{
-          addImpact(dt,v.atk_scale_3*(p>=1?1.2:1),()=>{
+          next(dt,()=>{
+            // Both native branches apply forced Combustion before the damage action.
             reaction('연소',(v.duration??5)*(p>=3?1.5:1),r);
+            hit(r,v.atk_scale_3*(p>=1?1.2:1),'4스택 추가타',{poise:v.poise_extra??v.poise});
+            onTeamEnergy();
             if(energy)gainEnergy(s,energy);
             if(p>=1)recover(r,20,true);
-          },'4스택 추가타',v.poise_extra??v.poise);
+          });
         };
         // Branch jumps skip animation frames. The core is a separate damage entity.
         if(enh){
           const v=skillRow(s.o.skills[s.o.id+'_normal_skill_during_ult'],s.b.ranks.battle).bb;
-          addImpact(13/30,v.atk_scale,()=>{setStack(1,r);inflict('Heat',r);},null,v.poise);
-          addImpact(23/30+.15,v.atk_scale_2,()=>inflict('Heat',r),null,v.poise);
+          // The SpellInfliction nodes on these two hits are disabled in the client.
+          addImpact(13/30,v.atk_scale,()=>setStack(1,r),null,v.poise);
+          addImpact(23/30+.15,v.atk_scale_2,null,null,v.poise);
           if(empowered)extraHit((98-51)/30+.4,v,0);
           r.duration=empowered?(116-51)/30+1.05:40/30+.4;
         }else{
@@ -349,7 +362,7 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
     if(kind==='ultimate'){
       const cut=s.o.timingProfile.skillWindows.ULT.seconds;
       s.weaponUlt=clock.status+(s.weapon.duration??0);
-      if(['laevat','yvonne'].includes(k)){driver=r.actor;s.ult=formClock(s)+cut+bb.duration;}
+      if(['laevat','yvonne'].includes(k)){driver=r.actor;s.ult=formClock(s)+bb.duration+(k==='yvonne'?cut:0);}
       if(k==='camille'){
         const times=s.o.timingProfile.skillHits.ULT;const total=bb.display_atk_scale;
         times.forEach((h,i)=>impact(h.at,[bb.atk_scale_1,bb.atk_scale_2,total-bb.atk_scale_1-bb.atk_scale_2][i],i===2?()=>{inflict('Heat',r);recover(r,bb.atb);pursuit=clock.status+bb.duration;}:null,null,i===2?bb.poise:0));
@@ -394,7 +407,7 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
       if(a.kind==='basic'&&(!Number.isInteger(r.seq)||r.seq<1||r.seq>r.seqCount))return fail('현재 형태에 없는 평타 단수');
       if(a.kind==='basic'&&r.seq!==(hasSequence?s.nextSeq:1))return fail('평타 선행 단수 필요');
       if(a.kind==='chain'&&hasSequence&&s.nextSeq!==1)return fail('진행 중인 평타 체인');
-      r.valid=true;r.transformed=enhanced;entry(r,names[a.kind]+' 시작');basic(r,s,next);return;
+      r.valid=true;endPreviousPause(s);r.transformed=enhanced;entry(r,names[a.kind]+' 시작');basic(r,s,next);return;
     }
     const kind=a.kind,data=rankData(s.o,s.b,kind),key=s.o.key;
     const enh=kind==='battle'&&(key==='camille'&&now(pursuit)||key==='laevat'&&transformed(s));
@@ -404,7 +417,7 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
     if(kind==='combo'&&t+EPS>=s.window)return fail('연계 트리거 미발생·만료');
     if(kind==='ultimate'&&s.energy+EPS<s.cap)return fail('궁극기 에너지 부족 · '+(s.cap-s.energy).toFixed(1));
     if(sp+EPS<cost)return fail('SP 부족 · '+(cost-sp).toFixed(1));
-    r.valid=true;r.eligible=cost-Math.min(cost,returned);returned=Math.max(0,returned-cost);sp-=cost;
+    r.valid=true;endPreviousPause(s);r.eligible=cost-Math.min(cost,returned);returned=Math.max(0,returned-cost);sp-=cost;
     if(kind==='combo')s.window=-1;
     if(kind==='ultimate')s.energy=0;
     if(kind!=='combo'&&!(enh&&key==='camille')&&now(linkUntil)&&linkCount){r.link=rule.damage.linkByStack[kind][linkCount-1];linkCount=0;linkUntil=-1;}
@@ -427,8 +440,11 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
     const pauseTwilight=key==='laevat'&&transformed(s)&&(kind==='battle'||kind==='combo');
     skills(r,s,data,next,enh);
     if(keepSequence)s.seqUntil=clock[r.actor]+r.duration+.8;
-    // Use the selected branch's occupied time as the pause window.
-    if(pauseTwilight)s.ult+=r.duration;
+    // Seethe can keep extending Twilight beyond its earliest cancel frame until the next own action.
+    if(pauseTwilight){
+      const pause=kind==='combo'?s.o.actionProfile.comboFormPause:r.duration;
+      s.ult+=pause;s.pauseEnd=clock[a.actor]+pause;
+    }
   }
   function trackRelease(row,actor){
     const end=actor.lock;
@@ -438,6 +454,12 @@ export function simulate(m,plan,{initialMeltingFlame=0}={}){
       row.duration=t-row.time;
       pendingReleases.delete(row);
     },row.actor);
+  }
+  function endPreviousPause(s){
+    if(s.pauseEnd!=null){
+      s.ult-=Math.max(0,s.pauseEnd-clock[s.o.id]);
+      delete s.pauseEnd;
+    }
   }
   function input(a){
     const index=rows.length;

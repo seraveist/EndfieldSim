@@ -264,3 +264,24 @@ test('Support set excludes its wearer and overlapping wearers give one ally bonu
   near(one.bonus-none.bonus,.16);near(both.bonus,one.bonus);near(both.own,none.own);
   assert.ok(one.trigger);
 });
+test('Twilight starts on cast and Hot Work can buff the same hit that applies Combustion',()=>{
+  const p=base(),l=p.members[0];p.charged=true;
+  const gear=Object.keys(m.gear).filter(id=>m.gear[id].suitID==='suit_fire_natr01');
+  l.gear=['_body_','_hand_','_edc_'].map(part=>gear.find(id=>id.includes(part))).concat('');
+  const ult=action('ult',0,l.id,'ultimate'),battle=action('battle',3,l.id,'battle');
+  near(simulate(m,{...p,actions:[ult]}).team[l.id].ult,15);
+  for(const transformed of [false,true]){
+    const r=simulate(m,{...p,actions:transformed?[ult,battle]:[battle]},{initialMeltingFlame:4});
+    const events=r.rows.at(-1).events;
+    const first=events.find(e=>e.label==='배틀 스킬'),extra=events.find(e=>e.label==='4스택 추가타');
+    near(extra.bonus-first.bonus,.5);
+    assert.ok(events.findIndex(e=>e.label==='연소 부여')<events.indexOf(extra));
+    assert.ok(!events.some(e=>e.label.startsWith('열기 부착')||e.label==='열기 폭발'));
+  }
+});
+test('An opening basic with no target contact advances the chain without hit effects',()=>{
+  const p=base(),d=p.driver;
+  p.actions=[{...action('miss',0,d,'basic',1),contact:false},action('next',.4,d,'basic',2)];
+  const r=simulate(m,p);
+  assert.ok(r.rows.every(row=>row.valid));assert.equal(r.rows[0].damage,0);assert.ok(r.rows[1].damage>0);
+});

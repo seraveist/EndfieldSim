@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {records,scenario,openingScenario} from './replay-scenario.mjs';
 import {simulate} from '../engine.mjs';
+import {skillRow} from '../model.mjs';
 const fixture=JSON.parse(await readFile(new URL('fixtures/rodin-cycle.json',import.meta.url)));
 const record=records.find(r=>r.reportId===fixture.reportId);
 const {m,p}=scenario(record),observed=fixture.observed;
@@ -75,7 +76,8 @@ function metrics(result){
   const direct=skills.flatMap(r=>r.events.filter(e=>e.label==='배틀 스킬'||e.label==='4스택 추가타'));
   const basicRows=result.rows.filter(r=>r.actor===driver&&r.transformed&&['chain','basic'].includes(r.kind));
   const basic=basicRows.flatMap(r=>r.events.filter(e=>e.damage&&(e.label.startsWith('일반 공격')||e.label==='강력한 일격')));
-  const firstIds=new Set(basicRows.filter(r=>r.kind==='chain'?r===basicRows[0]:String(r.id).startsWith('u0-')).map(r=>r.id));
+  const firstEnd=basicRows.findIndex(r=>r.kind==='chain'||r.seq===profile.ultimateSteps.length);
+  const firstIds=new Set(basicRows.slice(0,firstEnd+1).map(r=>r.id));
   return {dps:Math.round(result.dps),agreement:(100*Math.max(0,1-Math.abs(result.total-record.measuredDamage)/record.measuredDamage)).toFixed(2),
     accepted:result.rows.filter(r=>r.valid).length,inputs:result.rows.length,
     firstFour:find('녹아내린 불꽃 4스택'),suscept:find('물리·아츠 취약 부여'),set:find('식양의 숨결 발동'),
@@ -87,23 +89,70 @@ function metrics(result){
 // The original fixed comparison disables modeled breaks (no measured window
 // in the fixture). Also run Rhodagn's native gauge independently.
 const controlled={...m,targets:{...m.targets,[p.target]:{...m.targets[p.target],staggerGauge:0}}};
-const comparisons=[],nativeResults={};
-for(const [name,plan] of Object.entries({frozen:p,opening,hitLed:reconstructed,cinematic:bounded})){
+// A stable group of hits shares an unknown scale (ATK, defense and active buffs).
+// Each displayed integer permits one damage point of rounding. Intersect the
+// scale intervals within each group; never use the encounter total to choose ranks.
+function inferRank(kind,groups){
+  const skills=m.ops[driver].skills;
+  const fits=rank=>groups.every(group=>{
+    let lower=0,upper=Infinity;
+    for(const [suffix,key,damage] of group){
+      const ratio=skillRow(skills[driver+'_'+suffix],rank).bb[key];
+      lower=Math.max(lower,(damage-1)/ratio);
+      upper=Math.min(upper,(damage+1)/ratio);
+    }
+    return lower<=upper;
+  });
+  const candidates=Array.from({length:12},(_,i)=>i+1).filter(fits);
+  assert.equal(candidates.length,1,kind+' rank candidates: '+candidates);
+  return candidates[0];
+}
+const ranks=Object.fromEntries(Object.entries(fixture.rankProbes).map(([kind,groups])=>[kind,inferRank(kind,groups)]));
+const ids=Object.fromEntries(p.members.map(b=>[m.ops[b.id].key,b.id]));
+let openingStage=0;
+const fullCycle={...p,actions:fixture.replayedInputs.map(([time,operator,kind,seq],id)=>{
+  const action={id,time,actor:ids[operator],kind,seq};
+  if(kind==='basic'&&action.actor===driver&&++openingStage<=fixture.openingUnobservedStages)action.contact=false;
+  return action;
+})};
+const ranked={...fullCycle,members:p.members.map(b=>b.id===driver?{...b,ranks:{...b.ranks,...ranks}}:b)};
+console.log('Ranks inferred from within-skill ratios',ranks);
+const comparisons=[];
+for(const [name,plan] of Object.entries({frozen:p,opening,hitLed:reconstructed,cinematic:bounded,fullCycle,ranked})){
   const fixed=metrics(simulate(controlled,plan)),native=simulate(m,plan);
-  nativeResults[name]=native;
   comparisons.push({name,...fixed,nativeDps:Math.round(native.dps),
     firstNativeBreak:native.log.find(e=>e.brokenUntil!=null)?.time??null});
 }
 console.table(comparisons);
-const result=nativeResults.cinematic,battles=result.rows.filter(r=>r.valid&&r.actor===driver&&r.kind==='battle'&&r.transformed);
+// Evaluate the goal with expected crit, zero initial stacks, and no external break bonus.
+const result=simulate(controlled,ranked),battles=result.rows.filter(r=>r.valid&&r.actor===driver&&r.kind==='battle'&&r.transformed);
 assert.equal(battles.length,observed.enhancedBattleHits.length);
 const pairedHits=battles.flatMap((r,i)=>{
   const hits=r.events.filter(e=>e.label==='배틀 스킬'||e.label==='4스택 추가타');
   assert.equal(hits.length,observed.enhancedBattleHits[i].length);
-  return hits.map((e,j)=>({cast:r.time,hit:j+1,observed:observed.enhancedBattleHits[i][j],simulated:e.time,damage:Math.round(e.damage)}));
+  return hits.map((e,j)=>({cast:r.time,hit:j+1,observed:observed.enhancedBattleHits[i][j],simulated:e.time,damage:Math.round(e.damage),recordedDamage:observed.enhancedBattleDamageByHit[i][j]}));
 });
 console.table(pairedHits);
 const phases=metrics(result);
+assert.deepEqual(ranks,{basic:12,battle:12,ultimate:12});
+assert.equal(phases.accepted,ranked.actions.length);
+assert.equal(phases.basicHits,18); // The interrupted two-hit stage has just one recorded hit.
+assert.ok(Number(phases.agreement)>=70);
+assert.ok(pairedHits.every(h=>Math.abs(h.observed-h.simulated)<.25));
+const afterForm=result.rows.find(r=>r.actor===driver&&r.kind==='basic'&&!r.transformed&&r.time>observed.lastEnhancedBasic);
+const lastEnhanced=result.rows.filter(r=>r.actor===driver&&r.transformed&&r.kind==='basic').at(-1);
+console.log('Form transition, simulated/recorded',lastEnhanced.events.find(e=>e.damage).time,observed.lastEnhancedBasic,
+  afterForm.events.find(e=>e.damage).time,observed.firstNormalAfterForm);
+const lastBattle=result.rows.filter(r=>r.actor===driver&&r.kind==='battle').at(-1);
+const lastExtra=lastBattle.events.find(e=>e.label==='4스택 추가타');
+assert.ok(lastExtra&&!lastBattle.transformed);
+const finalCombo=result.rows.filter(r=>r.actor===driver&&r.kind==='combo').at(-1);
+const second=battles[1].events.filter(e=>e.label==='배틀 스킬'||e.label==='4스택 추가타');
+console.log('Held-out second transformed battle',Math.round(second.reduce((s,e)=>s+e.damage,0)),
+  '/',observed.enhancedBattleDamageByHit[1].reduce((a,b)=>a+b));
+console.log('Last ordinary battle extra',lastExtra.time,Math.round(lastExtra.damage),'vs',observed.lastBattleExtra,
+  'final combo hit inside the window:',finalCombo.events.some(e=>e.damage),'observed:',observed.finalComboHit,
+  'party damage:',Math.round(result.total));
 assert.equal(phases.extraHits,2);
 assert.ok(Math.abs(phases.suscept-observed.supportApplied)<.002);
 assert.ok(Math.abs(phases.set-observed.supportApplied)<.002);
@@ -111,10 +160,11 @@ console.log('Direct transformed battle damage',phases.battleDamage,'/',observed.
   'first full basic chain',phases.firstChainDamage,'/',observed.firstEnhancedChainDamage,
   'transformed basics',phases.basicDamage,'/',observed.enhancedBasicDamage);
 const sensitivity=[0,1,2,3].map(initialMeltingFlame=>{
-  const result=simulate(controlled,bounded,{initialMeltingFlame}),summary=metrics(result);
+  const result=simulate(controlled,ranked,{initialMeltingFlame}),summary=metrics(result);
   return {initialMeltingFlame,firstFour:summary.firstFour,dps:summary.dps,extraHits:summary.extraHits};
 });
 console.table(sensitivity);
 assert.ok(Math.abs(sensitivity[2].firstFour-observed.firstFourStackMarker)<.002);
 const wolf=result.rows.find(r=>m.ops[r.actor].key==='wolfgd'&&r.kind==='ultimate');
-console.log('Wulfgard ultimate at',wolf.time,wolf.valid?'accepted':wolf.reason);
+assert.ok(wolf.valid);
+console.log('Wulfgard ultimate at',wolf.time,'hits:',wolf.events.filter(e=>e.label==='궁극기'&&e.damage).map(e=>e.time));
