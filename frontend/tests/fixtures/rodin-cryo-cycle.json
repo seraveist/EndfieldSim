@@ -1,0 +1,62 @@
+{
+  "source": "https://zmdlogs.com/battle/btl_upload_025a61635894",
+  "engineCommit": "edc4d6d6a7ca86bc46bdb7b02a2888ffa73bfa11",
+  "target": "eny_0051_rodin",
+  "duration": 31.57,
+  "measuredDamage": 2292920,
+  "members": [
+    {"id":"chr_0017_yvonne","level":90,"ranks":{"basic":12,"battle":12,"combo":12,"ultimate":12},"potential":1,"weapon":"wpn_pistol_0010","weaponLevel":90,"weaponPotential":0,"gear":["item_equip_t4_suit_criti01_body_02","item_equip_t4_suit_criti01_hand_02","item_equip_t4_suit_criti01_edc_03","item_equip_t4_suit_heal01_edc_03"],"forge":[{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3}],"weaponSkillRanks":{"wpn_attr_wisd_high":9,"wpn_sp_attr_crirate_high":9,"sk_wpn_pistol_0010":4}},
+    {"id":"chr_0027_tangtang","level":90,"ranks":{"basic":9,"battle":12,"combo":12,"ultimate":12},"potential":0,"weapon":"wpn_pistol_0011","weaponLevel":90,"weaponPotential":0,"gear":["item_equip_t4_suit_attri01_body_05","item_equip_t4_suit_attri01_hand_02","item_equip_t4_suit_attri01_edc_07","item_equip_t4_suit_heal01_edc_03"],"forge":[{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3}],"weaponSkillRanks":{"wpn_attr_agi_high":9,"sk_wpn_pistol_0011":4,"wpn_sp_attr_atk_high":9}},
+    {"id":"chr_0011_seraph","level":90,"ranks":{"basic":1,"battle":12,"combo":9,"ultimate":12},"potential":5,"weapon":"wpn_funnel_0013","weaponLevel":90,"weaponPotential":0,"gear":["item_equip_t4_parts_wuling01_body_02","item_equip_t4_parts_wuling00_hand_03","item_equip_t4_suit_atb01_edc_06","item_equip_t4_suit_atb01_edc_06"],"forge":[{"1":3,"2":3},{"1":3,"2":3,"3":3},{"1":3,"3":3},{"1":3,"3":3}],"weaponSkillRanks":{"sk_wpn_funnel_0013":4,"wpn_attr_wisd_high":6,"wpn_sp_attr_heal_high":4}},
+    {"id":"chr_0013_aglina","level":90,"ranks":{"basic":1,"battle":9,"combo":9,"ultimate":10},"potential":0,"weapon":"wpn_funnel_0005","weaponLevel":90,"weaponPotential":5,"gear":["item_equip_t4_parts_wuling01_body_02","item_equip_t4_suit_usp02_hand_01","item_equip_t4_suit_usp02_edc_03","item_equip_t4_suit_usp02_edc_03"],"forge":[{"1":3,"2":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3},{"1":3,"2":3,"3":3}],"weaponSkillRanks":{"sk_wpn_funnel_0005":9,"wpn_attr_wisd_mid":4,"wpn_sp_attr_atk_mid":3}}
+  ],
+  "observedSkillHits": {
+    "yvonne": {"attack5":{"count":2,"damage":16064},"attack1":{"count":1,"damage":3185},"normal_skill":{"count":1,"damage":26110},"ultimate_skill":{"count":83,"damage":1492223}},
+    "tangtang": {"attack1":{"count":3,"damage":20531},"attack2":{"count":6,"damage":21127},"attack3":{"count":18,"damage":27218},"attack4":{"count":4,"damage":8313},"attack5":{"count":1,"damage":6033},"combo_skill":{"count":1,"damage":19306},"normal_skill":{"count":35,"damage":376704},"ultimate_skill":{"count":9,"damage":216260}},
+    "seraph": {"attack1":{"count":4,"damage":1790},"attack2":{"count":4,"damage":1917},"attack3":{"count":4,"damage":3198},"attack4":{"count":8,"damage":5694},"attack5":{"count":2,"damage":4175},"combo_skill":{"count":1,"damage":5895}},
+    "aglina": {"attack1":{"count":2,"damage":810},"attack2":{"count":4,"damage":972},"attack3":{"count":6,"damage":1228},"attack4":{"count":6,"damage":1489},"buff_physical_airborne":{"count":1,"damage":1986},"buff_common_cryst_triggered_physical_break":{"count":1,"damage":4707},"combo_skill":{"count":1,"damage":3399},"buff_common_natural_triggered":{"count":1,"damage":5853},"ultimate_skill":{"count":1,"damage":16733}}
+  },
+  "observedCompanionDamage": {"yvonne":0,"tangtang":60734,"seraph":16774,"aglina":4499},
+  "observedCompanionContactMs": {
+    "aglina/1/atk_scale": [4284,8493],
+    "seraph/1/atk_scale": [4284,8617,21760,29806],
+    "aglina/2/atk_scale": [5195,5443,8864,8988],
+    "seraph/2/atk_scale": [5443,8864,22115,30160],
+    "seraph/3/atk_scale": [6022,9483,24466,30743],
+    "aglina/3/atk_scale": [6148,6272,6397,9730,9856,9980],
+    "seraph/4/atk_scale": [6397,6647,9856,9980,27793,27917,31323,31449],
+    "seraph/5/atk_scale": [7392,28809],
+    "aglina/4/atk_scale": [7662,7662,7787,12892,12892,13015],
+    "tangtang/1/atk_scale": [20911,28041],
+    "tangtang/2/atk_scale_1": [21262,28438],
+    "tangtang/2/atk_scale_2": [21386,28561],
+    "tangtang/3/atk_scale_1": [28934,29061,29061,29165,29310],
+    "tangtang/3/atk_scale_2": [29432,29432,29432,29432],
+    "tangtang/4/atk_scale_1": [29930]
+  },
+  "finalHits": {"yvonne":[31512,227383,266144],"tangtang":[31449,114866]},
+  "reconstructedInputs": [
+    [1.322,"seraph","battle"],
+    [3.352,"yvonne","basic",1,false],
+    [3.91868,"yvonne","basic",2,false],
+    [4.41869,"yvonne","basic",3,false],
+    [5.1187,"yvonne","basic",4,false],
+    [5.15204,"yvonne","basic",5],
+    [6.42,"tangtang","swap"],
+    [6.42,"tangtang","chain"],
+    [10.287,"yvonne","swap"],
+    [10.287,"yvonne","basic",1],
+    [10.461,"seraph","combo"],
+    [11.4643,"tangtang","combo"],
+    [12.68,"yvonne","battle"],
+    [14.01,"yvonne","basic",5],
+    [14.256,"aglina","combo"],
+    [15.436,"yvonne","combo"],
+    [15.437,"yvonne","ultimate"],
+    [17.901,"seraph","ultimate"],
+    [21.2154,"tangtang","battle"],
+    [22.114,"aglina","ultimate"],
+    [24.6823,"tangtang","ultimate"],
+    [29.93,"tangtang","battle"]
+  ]
+}
