@@ -33,9 +33,9 @@ export function defaultBuild(m,id){
 export function makePlan(m,preset='heat'){
   const spec=m.rules.parties[preset], members=spec.members.map(id=>defaultBuild(m,id));
   const rows=preset==='heat'?[
-    [0,0,'chain'],[0,1,'battle'],[1.35,2,'combo'],[3.8,1,'combo'],[4,0,'chain'],[7.55,3,'combo'],[10.55,0,'combo'],[11.95,3,'battle'],[13,2,'battle'],[14,0,'chain'],[18.2,0,'battle'],[23,0,'chain'],[27.5,1,'battle'],[28.9,2,'combo'],[30,0,'chain'],[33.7,1,'combo'],[36,0,'battle'],[40.6,0,'chain'],[44.2,0,'chain'],[46,3,'combo'],[49,0,'combo'],[51,2,'battle'],[52,0,'chain'],[56,0,'battle']
+    [0,0,'chain'],[0,1,'battle'],[1.35,2,'combo'],[3.8,1,'combo'],[4.7,0,'chain'],[7.55,3,'combo'],[10.55,0,'combo'],[11.95,3,'battle'],[13,2,'battle'],[14,0,'chain'],[18.2,0,'battle'],[23,0,'chain'],[27.85,1,'battle'],[28.9,2,'combo'],[30,0,'chain'],[33.7,1,'combo'],[36.7,0,'battle'],[40.6,0,'chain'],[44.2,0,'chain'],[46,3,'combo'],[49,0,'combo'],[51,2,'battle'],[52,0,'chain'],[56,0,'battle']
   ]:[
-    [0,2,'battle'],[0,0,'chain'],[3.2,0,'chain'],[6.4,2,'combo'],[7.6,1,'combo'],[9,1,'battle'],[11,0,'battle'],[12.5,0,'chain'],[15.7,0,'combo'],[17,3,'combo'],[21,2,'battle'],[23,0,'chain'],[26.5,0,'chain'],[30,2,'combo'],[31.5,1,'combo'],[33,1,'battle'],[36,0,'battle'],[37.4,0,'chain'],[41,0,'combo'],[44,0,'chain'],[48,1,'battle'],[50,0,'chain'],[54,0,'chain'],[58,0,'battle']
+    [0,2,'battle'],[0,0,'chain'],[3.2,0,'chain'],[6.4,2,'combo'],[7.6,1,'combo'],[9,1,'battle'],[11,0,'battle'],[12.5,0,'chain'],[15.7,0,'combo'],[17,3,'combo'],[21,2,'battle'],[23,0,'chain'],[26.5,0,'chain'],[30,2,'combo'],[31.5,1,'combo'],[33,1,'battle'],[39.1,0,'battle'],[40.4,0,'chain'],[44,0,'combo'],[45.5,0,'chain'],[48,1,'battle'],[50,0,'chain'],[54,0,'chain'],[58,0,'battle']
   ];
   return {version:1,preset,members,driver:spec.driver,duration:60,initialSp:200,charged:false,flight:0.25,target:'neutral',defense:100,actions:rows.map(([time,slot,kind],i)=>({id:'p'+i,time,actor:members[slot].id,kind}))};
 }
@@ -88,7 +88,7 @@ export function sheet(m,b){
     const row=skillRow(m.setSkills[rule.skillID],rule.skillLv);
     activeSets.push({id,name:ko(rule.suitName),bb:row.bb});
     applyCard(rule.skillID,row);
-    if(!['suit_fire_natr01','suit_atb01','suit_combo_cd01'].includes(id))warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
+    if(!['suit_fire_natr01','suit_atb01','suit_combo_cd01','suit_usp02'].includes(id))warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
   }
   if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&!['wpn_sword_0006','wpn_lance_0015','wpn_lance_0007','wpn_funnel_0013'].includes(b.weapon))warnings.push(ko(w.name)+' 조건부 무기 효과');
   const p=b.potential,k=o.key;

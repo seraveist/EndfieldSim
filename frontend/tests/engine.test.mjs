@@ -25,14 +25,14 @@ test('SP shortage and exact eligibility boundary never execute a failed cast',()
   p.actions=[action('early',2.24,cam,'battle'),action('ready',2.25,cam,'battle')];
   const r=simulate(m,p);assert.match(r.rows[0].reason,/SP 부족/);near(r.rows[0].damage,0);assert.ok(r.rows[1].valid);near(r.rows[1].spBefore,100);
 });
-test('Camille refund precedes the independent shared input release',()=>{
+test('Camille recovery remains on her actor clock after the shared slowdown ends',()=>{
   const p=base();const [l,c,w,a]=p.members.map(b=>b.id);
   p.initialSp=164;p.actions=[action('first',0,c,'battle'),action('chain',0,l,'chain'),action('grenade',1.4,w,'combo'),action('cs',3.8,c,'combo')];
   const run=at=>simulate(m,{...p,actions:[...p.actions,action('test',at,a,'battle')]}).rows.at(-1);
   // Choose the initial resource so the final strike and natural regen still leave less than 100.
-  p.initialSp=124;
+  p.initialSp=135;
   assert.ok(run(5.36).spBefore<100);assert.ok(run(5.37).spBefore>=100);
-  assert.match(run(5.37).reason,/공용 스킬/);assert.ok(run(5.78).valid);
+  assert.match(run(5.36).reason,/SP 부족/);assert.ok(run(5.37).valid);
 });
 test('Projectile hit opens a trigger, cooldown blocks a second input',()=>{
   const p=base();const [,c,w]=p.members.map(b=>b.id);p.flight=.25;
@@ -40,7 +40,8 @@ test('Projectile hit opens a trigger, cooldown blocks a second input',()=>{
   const r=simulate(m,p);assert.match(r.rows[1].reason,/트리거/);assert.ok(r.rows[2].valid);assert.match(r.rows[3].reason,/쿨타임/);
 });
 test('Moving a valid Laevatain battle before the 4th stack changes its variant',()=>{
-  const p=makePlan(m,'heat'),baseline=simulate(m,p),emp=baseline.rows.find(r=>r.variant==='4스택 강화형');assert.ok(emp);
+  const p=makePlan(m,'heat');p.initialSp=300;
+  const baseline=simulate(m,p),emp=baseline.rows.find(r=>r.variant==='4스택 강화형');assert.ok(emp);
   const a=p.actions.find(a=>a.id===emp.id), driver=p.members[0].id;
   // Swap order with the preceding Final Strike so the cast reads the previous stack count.
   p.actions=p.actions.filter(x=>!(x.actor===driver&&x.kind==='chain'&&x.time<emp.time&&x.time>emp.time-6));
@@ -182,7 +183,7 @@ test('Skill SP recovery activates separate team ATK and set damage windows',()=>
   cam.gear=['item_equip_t4_suit_atb01_body_05','item_equip_t4_suit_atb01_hand_03','item_equip_t4_suit_atb01_edc_04',''];
   p.actions=[action('apply',0,cam.id,'battle'),action('chain',0,driver.id,'chain'),
     action('combo',4,cam.id,'combo'),action('buffed',6,driver.id,'basic',1),
-    action('setExpired',21,driver.id,'basic',1),action('bothExpired',27,driver.id,'basic',1)];
+    action('setExpired',22,driver.id,'basic',1),action('bothExpired',27,driver.id,'basic',1)];
   const r=simulate(m,p),s=r.team[driver.id],weapon=r.team[cam.id].weapon;
   assert.ok(r.rows.every(row=>row.valid));
   const first=id=>r.rows.find(row=>row.id===id).events.find(e=>e.damage);
@@ -221,4 +222,45 @@ test('Ardelia uses the displayed total, rather than one pellet per attack sequen
     const hits=r.events.filter(e=>e.label==='일반 공격 '+stage+'단');
     assert.ok(hits.length>1);near(hits.reduce((sum,e)=>sum+e.ratio,0),total);
   }
+});
+test('Overlapping combos spare the latest caster and delay the previous caster’s pending impact',()=>{
+  const p=base(),[l,c,,a]=p.members.map(b=>b.id);
+  p.actions=[action('heat',0,c,'battle'),action('chain',0,l,'chain'),action('first',4,a,'combo'),action('second',4.2,c,'combo')];
+  const r=simulate(m,p);
+  assert.ok(r.rows.every(row=>row.valid));
+  // The new 0.6-second slowdown at 5% replaces Ardelia’s remaining slowdown.
+  near(r.rows[2].events.find(e=>e.damage).time,4+.65+p.flight+.6*.95);
+  near(r.rows[3].events.find(e=>e.damage).time,4.2+m.ops[c].timingProfile.skillHits.CS[0].at);
+  near(r.rows[2].duration,m.ops[a].timingProfile.skillWindows.CS.seconds+.6*.95);
+});
+test('An ally ultimate stops SP and Twilight while a normal status timer keeps running',()=>{
+  const p=base(),[l,c]=p.members.map(b=>b.id);
+  p.initialSp=0;p.charged=true;p.members[0].weapon='wpn_sword_0006';
+  const ult=action('twilight',0,l,'ultimate'),ally=action('ally',4,c,'ultimate');
+  const cut=m.ops[l].timingProfile.skillWindows.ULT.seconds,otherCut=m.ops[c].timingProfile.skillWindows.ULT.seconds;
+  const plain=simulate(m,{...p,duration:8,actions:[ult]});
+  const probeTime=plain.team[l].ult+1;
+  const r=simulate(m,{...p,duration:24,actions:[ult,ally,action('probe',probeTime,l,'basic',1),action('later',22,l,'basic',1)]});
+  assert.ok(r.rows[2].transformed&&r.rows[3].valid);
+  const bonus=row=>row.events.find(e=>e.damage).bonus;
+  near(bonus(r.rows[2])-bonus(r.rows[3]),r.team[l].weapon.normal_atk_up);
+  near(plain.sp,(8-cut)*8);
+  near(r.points.findLast(v=>v.time===4).sp,(4-cut)*8);
+  near(r.points.findLast(v=>Math.abs(v.time-4-otherCut)<1e-5).sp,(4-cut)*8);
+});
+test('Support set excludes its wearer and overlapping wearers give one ally bonus',()=>{
+  const p=base(),[l,c,,a]=p.members;p.initialSp=300;
+  const gear=Object.keys(m.gear).filter(id=>m.gear[id].suitID==='suit_usp02');
+  const pieces=[...['_body_','_hand_','_edc_'].map(part=>gear.find(id=>id.includes(part))),''];
+  p.actions=[action('heat',0,c.id,'battle'),action('chain',0,l.id,'chain'),action('sheep',4,a.id,'combo'),
+    action('consume',8,a.id,'battle'),action('next',10,l.id,'basic',1)];
+  const run=(cam,ardelia)=>{
+    c.gear=cam?pieces:['','','',''];a.gear=ardelia?pieces:['','','',''];
+    const r=simulate(m,p);assert.ok(r.rows.every(x=>x.valid));
+    return {own:r.rows[0].events.find(e=>e.damage).bonus-(r.team[c.id].stats.attrs[51]??0)-(r.team[c.id].stats.attrs[32]??0),
+      bonus:r.rows.at(-1).events.find(e=>e.damage).bonus,trigger:r.rows[3].events.some(e=>e.label==='식양의 숨결 발동')};
+  };
+  const none=run(false,false),one=run(false,true),both=run(true,true);
+  near(one.bonus-none.bonus,.16);near(both.bonus,one.bonus);near(both.own,none.own);
+  assert.ok(one.trigger);
 });

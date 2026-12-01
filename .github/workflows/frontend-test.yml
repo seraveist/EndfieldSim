@@ -21,6 +21,7 @@ jobs:
         run: |
           node --test frontend/tests/engine.test.mjs
           node frontend/tests/compare-replays.mjs
+          node frontend/tests/rodin-cycle.mjs
       - name: Verify the site under its Pages project path
         env:
           PREVIEW_DIR: ${{ runner.temp }}/previews

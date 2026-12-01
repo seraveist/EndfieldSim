@@ -1,0 +1,20 @@
+{
+  "reportId":"940e62ec14d2",
+  "observed":{
+    "firstFourStackMarker":7.049,
+    "supportApplied":13.571,
+    "enhancedBattleHits":[[26.613,27.796,28.726],[40.308,40.702,41.811]],
+    "enhancedBattleDamage":830841,
+    "enhancedBasicDamage":502734,
+    "firstEnhancedChainDamage":151406
+  },
+  "openingFinalStrikeHits":[6.950,7.049],
+  "alliedUltimateHits":{"wolfgd":[18.460,18.679],"camille":[21.186,21.285]},
+  "enhancedBasicSequences":[
+    [[21.285],[21.778,22.196],[22.832],[23.823,23.922]],
+    [[25.462],[25.996]],
+    [[35.154],[35.687,36.102],[36.636],[37.697,37.816]],
+    [[39.538]],
+    [[45.232],[45.747,46.165],[46.817]]
+  ]
+}

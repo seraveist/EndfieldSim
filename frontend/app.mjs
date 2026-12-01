@@ -1,7 +1,7 @@
 import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=3;
+const engineVersion=4;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -106,7 +106,7 @@ function scenarioDialog(){
   const form=$('dialog-body').querySelector('form');form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300, 자연 회복은 초당 8입니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 조작하지 않은 동료의 자동 평타는 집계에서 제외합니다.</li><li>일반 시간축으로 재생하며 연계 감속·궁극기 연출의 시계 차이, 보스 페이즈 전환·무적, 일부 패시브·무기·세트의 조건부 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 조작하지 않은 동료의 자동 평타는 집계에서 제외합니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 보스 페이즈 전환·무적과 일부 패시브·무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{
@@ -170,7 +170,7 @@ function showCursor(){
   $('clock').value=cursor.toFixed(1)+' / '+plan.duration+' s';
   $('track').querySelectorAll('.cursor-line').forEach(el=>el.style.left=clamp(cursor/plan.duration*100,0,100)+'%');
   const dot=$('chart-cursor'),x=30+cursor/plan.duration*660;if(dot){dot.setAttribute('x1',x);dot.setAttribute('x2',x);}
-  const p=result.points.findLast(p=>p.time<=cursor)??result.points[0],sp=Math.min(300,p.sp+(cursor-p.time)*8);
+  const p=result.points.findLast(p=>p.time<=cursor)??result.points[0],sp=Math.min(300,p.sp+(cursor-p.time)*p.spRate);
   $('sp-value').textContent=Number(sp.toFixed(1))+' / 300 SP';
   $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(Object.keys(p.ready).some(id=>p.ready[id]>cursor)?'<span>연계 가능 <b>'+Object.keys(p.ready).filter(id=>p.ready[id]>cursor).map(opName).map(esc).join(' · ')+'</b></span>':'')+(p.gaugeMax?'<span>불균형 <b>'+Number(p.gauge.toFixed(2))+'/'+p.gaugeMax+'</b>'+ (cursor<p.brokenUntil?' · '+(p.canFinish?'처형 가능':'처형 사용')+' · '+printTime(p.brokenUntil)+'s까지':'')+'</span>':'')+(p.physicalStacks&&cursor<p.physicalUntil?'<span>방어 불능 <b>'+p.physicalStacks+'스택</b></span>':'')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
 }
