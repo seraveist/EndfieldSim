@@ -25,7 +25,7 @@ export function simulate(m,plan){
   const now=(end)=>t<end-EPS;
   const add=(at,order,fn)=>{queue.push({at:roundTime(at),order,serial:serial++,fn});};
   const entry=(r,label,extra={})=>{const e={time:t,actor:r.actor,id:r.id,label,...extra};log.push(e);r.events.push(e);return e;};
-  const sample=()=>points.push({time:t,sp,energy:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.energy])),stacks,infEnd,inf:now(infEnd)?inf:null,infN:now(infEnd)?infN:0});
+  const sample=()=>points.push({time:t,sp,energy:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.energy])),ready:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.window])),stacks,infEnd,inf:now(infEnd)?inf:null,infN:now(infEnd)?infN:0});
   function recover(r,qty,refund=false){
     if(qty<=0)return;
     const gain=Math.min(300-sp,qty);sp+=gain;if(refund)returned+=gain;

@@ -37,7 +37,8 @@ const sel=(label,name,entries,value,wide=false)=>`<label class="${wide?'wide':''
 const num=(label,name,v,min,max,step=1)=>`<label>${esc(label)}<input type="number" name="${name}" value="${v}" min="${min}" max="${max}" step="${step}" required></label>`;
 const check=(label,name,yes)=>`<label class="checkbox wide"><input type="checkbox" name="${name}" ${yes?'checked':''}>${esc(label)}</label>`;
 const opOptions=()=>plan.members.map(b=>[b.id,ko(model.ops[b.id].name)]);
-const labelOf=(a)=>a.kind==='basic'?'일반 공격 '+(a.seq??1)+'단':names[a.kind];
+const labelOf=(a)=>a.kind==='basic'?(a.seq===model.ops[a.actor].chainIds.length?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
+const skillName=(a)=>model.ops[a.actor].skillNames[a.kind]??labelOf(a);
 const opName=id=>ko(model.ops[id].name);
 function modal(title,html,submit){
   pause();$('dialog-title').textContent=title;$('dialog-body').innerHTML=html;
@@ -85,8 +86,8 @@ function buildDialog(slot,working){
 function actionDialog(item=null,slot=plan.driver,at=cursor){
   let actor=item?.actor??slot,kind=item?.kind??'battle';
   const draw=(actor,kind,time,seq)=>{
-    let body=sel('오퍼레이터','actor',opOptions(),actor)+sel('액션','kind',Object.entries(names).map(([k,v])=>[k,v]),kind)+num('입력 시각 (초)','time',+time.toFixed(2),0,plan.duration-.01,.01);
-    if(kind==='basic')body+=sel('평타 단수','seq',optionRange(1,oById(actor).chainIds.length),seq??1);
+    let body=sel('오퍼레이터','actor',opOptions(),actor)+sel('액션','kind',Object.entries(names).map(([k,v])=>[k,['battle','combo','ultimate'].includes(k)?v+' · '+model.ops[actor].skillNames[k]:v]),kind)+num('입력 시각 (초)','time',+time.toFixed(2),0,plan.duration-.01,.01);
+    if(kind==='basic')body+=sel('평타 단수','seq',optionRange(1,oById(actor).chainIds.length).map(([i])=>[i,i===oById(actor).chainIds.length?i+'단 · 강력한 일격':i+'단']),seq??1);
     modal(item?'액션 편집':'액션 추가',formShell(body,item?'변경 적용':'타임라인에 추가'),f=>{
       const a={id:item?.id??freshId(),actor:f.get('actor'),kind:f.get('kind'),time:+f.get('time')};
       if(a.kind==='basic')a.seq=+f.get('seq');if(item)Object.assign(item,a);else plan.actions.push(a);selected=a.id;cursor=a.time;close();commit();
@@ -114,7 +115,7 @@ function party(){
 }
 function ruler(){
   const region=$('track'),visible=zoom==='all'?plan.duration:Math.min(plan.duration,+zoom);
-  const labelWidth=window.innerWidth<=930?76:92, available=Math.max(260,$('timeline-scroll').clientWidth-labelWidth-2);
+  const labelWidth=window.innerWidth<=720?86:110, available=Math.max(260,$('timeline-scroll').clientWidth-labelWidth-2);
   region.style.width=Math.max(available*(plan.duration/visible),Math.min(available,plan.duration*15))+labelWidth+'px';
   const step=visible<=15?1:visible<=40?5:visible<=90?10:30;
   region.style.setProperty('--step',(step/plan.duration*100)+'%');
@@ -122,9 +123,10 @@ function ruler(){
   region.innerHTML=`<div class="axis"><div class="axis-label">TIME / s</div><div class="rail ruler">${ticks.join('')}<i class="cursor-line"></i></div></div>`+plan.members.map(b=>{
     const blocks=result.rows.filter(r=>r.actor===b.id).map(r=>{
       const width=Math.min(Math.max(r.duration,.65),plan.duration-r.time)*100/plan.duration;
-      return `<button class="skill-block kind-${r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.kind]:'!'}${r.kind==='basic'?r.seq:''}</button>`;
+      return `<button class="skill-block kind-${r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+skillName(r)+' · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.kind]:'!'}${r.kind==='basic'?r.seq:''}</button>`;
     }).join('');
-    return `<div class="lane"><div class="lane-label"><img src="${pic(b.id)}" alt="">${esc(opName(b.id))}</div><div class="rail" data-actor="${b.id}">${blocks}<i class="cursor-line"></i></div></div>`;
+    const markers=result.log.filter(e=>e.actor===b.id&&/^(SP 회복|SP 반환|열기 부착|냉기 부착|자연 부착|동결 부여|부식 부여|연소 부여|녹아내린 불꽃)/.test(e.label)).map(e=>`<button class="event-mark ${e.label.startsWith('SP')?'resource':'status-mark'}" data-source="${esc(e.id)}" data-time="${e.time}" style="left:${e.time/plan.duration*100}%" aria-label="${esc(printTime(e.time)+'초 '+e.label)}" title="${esc(printTime(e.time)+'s · '+e.label)}"></button>`).join('');
+    return `<div class="lane"><div class="lane-label"><img src="${pic(b.id)}" alt="">${esc(opName(b.id))}</div><div class="rail" data-actor="${b.id}">${blocks}${markers}<i class="cursor-line"></i></div></div>`;
   }).join('');
   region.querySelectorAll('.skill-block').forEach(el=>{
     el.onclick=e=>{e.stopPropagation();select(el.dataset.id);};
@@ -138,6 +140,7 @@ function ruler(){
       el.onpointerup=ev=>{el.onpointermove=null;el.onpointerup=null;if(moved){const next=orig+(ev.clientX-start)/rail.width*plan.duration;shift(a,next-orig);}else select(a.id);};
     };
   });
+  region.querySelectorAll('.event-mark').forEach(b=>b.onclick=e=>{e.stopPropagation();select(b.dataset.source);cursor=+b.dataset.time;showCursor();});
   region.querySelectorAll('.rail').forEach(el=>{
     const time=e=>clamp((e.clientX-el.getBoundingClientRect().left)/el.clientWidth*plan.duration,0,plan.duration);
     el.onclick=e=>{if(e.target.closest('button'))return;pause();cursor=time(e);showCursor();};
@@ -150,8 +153,8 @@ function select(id){pause();selected=id;cursor=plan.actions.find(a=>a.id===id)?.
 function inspector(){
   const row=result.rows.find(r=>r.id===selected),a=plan.actions.find(r=>r.id===selected);
   if(!row){$('inspector').innerHTML='<h2>선택한 액션</h2><p>타임라인의 바를 선택해 자원과 타격을 확인하세요. 빈 레인을 두 번 누르면 그 시각에 액션을 추가합니다.</p>';return;}
-  const chips=[row.valid?'정상 실행':row.reason,row.variant,'SP '+Number(row.spBefore.toFixed(1)),'궁극기 '+Number(row.energyBefore.toFixed(1)),...(byHeat()?['불꽃 '+row.stacksBefore+'스택']:[]),'기대 피해 '+nfmt(row.damage),row.note].filter(Boolean);
-  $('inspector').innerHTML=`<div class="section-row"><div><div class="kicker">ACTION DETAIL</div><span class="sel-title">${esc(opName(row.actor))} · ${esc(labelOf(row))}</span></div><div class="actions"><button id="minus" aria-label="0.1초 앞당기기">−0.1 s</button><button id="plus" aria-label="0.1초 늦추기">+0.1 s</button><button id="edit">${printTime(row.time)} s · 편집</button><button id="remove">삭제</button></div></div><div class="detail-list">${chips.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')}</div><div class="eventlist">${row.events.map(e=>`<div class="log-row"><span class="time">${printTime(e.time)}s</span><span>${esc(e.element??'판정')}</span><span>${esc(e.label)}${e.damage?' · '+(100*e.ratio).toFixed(1)+'%':''}</span><span class="numeric">${e.damage?nfmt(e.damage):''}</span>${e.damage?`<details><summary>피해식</summary>공격력 ${nfmt(e.attack)} × 배율 ${(e.ratio*100).toFixed(2)}% · DEF ${e.defense} · 저항 ${e.resistance.toFixed(1)} · 치명률 ${(e.crit*100).toFixed(1)}% · 추가 치명 ${(e.critBonus*100).toFixed(1)}% · 피해 보너스 ${(e.bonus*100).toFixed(1)}% · 증폭 등 ${e.mult.toFixed(3)}배</details>`:''}</div>`).join('')}</div>`;
+  const chips=[labelOf(row),row.valid?'정상 실행':row.reason,row.variant,'SP '+Number(row.spBefore.toFixed(1)),'궁극기 '+Number(row.energyBefore.toFixed(1)),...(byHeat()?['불꽃 '+row.stacksBefore+'스택']:[]),'기대 피해 '+nfmt(row.damage),row.note].filter(Boolean);
+  $('inspector').innerHTML=`<div class="section-row"><div><div class="kicker">ACTION DETAIL</div><span class="sel-title">${esc(opName(row.actor))} · ${esc(skillName(row))}</span></div><div class="actions"><button id="minus" aria-label="0.1초 앞당기기">−0.1 s</button><button id="plus" aria-label="0.1초 늦추기">+0.1 s</button><button id="edit">${printTime(row.time)} s · 편집</button><button id="remove">삭제</button></div></div><div class="detail-list">${chips.map(x=>'<span class="chip">'+esc(x)+'</span>').join('')}</div><div class="eventlist">${row.events.map(e=>`<div class="log-row"><span class="time">${printTime(e.time)}s</span><span>${esc(e.element??'판정')}</span><span>${esc(e.label)}${e.damage?' · '+(100*e.ratio).toFixed(1)+'%':''}</span><span class="numeric">${e.damage?nfmt(e.damage):''}</span>${e.damage?`<details><summary>피해식</summary>공격력 ${nfmt(e.attack)} × 배율 ${(e.ratio*100).toFixed(2)}% · DEF ${e.defense} · 저항 ${e.resistance.toFixed(1)} · 치명률 ${(e.crit*100).toFixed(1)}% · 추가 치명 ${(e.critBonus*100).toFixed(1)}% · 피해 보너스 ${(e.bonus*100).toFixed(1)}% · 증폭 등 ${e.mult.toFixed(3)}배</details>`:''}</div>`).join('')}</div>`;
   $('minus').onclick=()=>shift(a,-.1);$('plus').onclick=()=>shift(a,.1);$('edit').onclick=()=>actionDialog(a);
   $('remove').onclick=()=>{plan.actions=plan.actions.filter(v=>v.id!==selected);selected=null;commit();};
 }
@@ -168,7 +171,7 @@ function showCursor(){
   const dot=$('chart-cursor'),x=30+cursor/plan.duration*660;if(dot){dot.setAttribute('x1',x);dot.setAttribute('x2',x);}
   const p=result.points.findLast(p=>p.time<=cursor)??result.points[0],sp=Math.min(300,p.sp+(cursor-p.time)*8);
   $('sp-value').textContent=Number(sp.toFixed(1))+' / 300 SP';
-  $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
+  $('live-state').innerHTML='<span>시점 상태</span>'+plan.members.map(b=>'<span>'+esc(opName(b.id))+' <b>'+Math.floor(p.energy[b.id])+'/'+Math.round(result.team[b.id].cap)+'</b></span>').join('')+(Object.keys(p.ready).some(id=>p.ready[id]>cursor)?'<span>연계 가능 <b>'+Object.keys(p.ready).filter(id=>p.ready[id]>cursor).map(opName).map(esc).join(' · ')+'</b></span>':'')+(byHeat()?'<span>불꽃 <b>'+p.stacks+'/4</b></span>':'')+(p.inf&&cursor<(p.infEnd??Infinity)?'<span>부착 <b>'+esc(({Heat:'열기',Nature:'자연',Cryo:'냉기',Electric:'전기'})[p.inf])+' '+p.infN+'</b></span>':'');
 }
 function summary(){
   $('dps').textContent=nfmt(result.dps);const failures=result.rows.filter(r=>!r.valid),outside=plan.actions.length-result.rows.length;
@@ -196,11 +199,22 @@ function advance(ts){if(!playing)return;if(lastFrame)cursor=Math.min(plan.durati
 $('play').onclick=()=>{if(playing){pause();return;}if(cursor>=plan.duration)cursor=0;playing=true;$('play').textContent='Ⅱ';$('play').setAttribute('aria-label','일시 정지');frame=requestAnimationFrame(advance);};
 $('rewind').onclick=()=>{pause();cursor=0;showCursor();};
 $('zoom').onchange=()=>{zoom=$('zoom').value;ruler();showCursor();};
+$('repeat').onclick=()=>{
+  const end=Math.min(30,plan.duration);
+  modal('구간 반복',formShell(num('시작 시각 (초)','from',0,0,299.99,.01)+num('종료 시각 (초, 미포함)','to',end,.01,300,.01)+num('추가 반복 횟수','count',1,1,10)+'<p class="hint">지정 구간의 입력을 바로 뒤에 복제합니다. SP, 연계 쿨, 적 부착과 개인 스택이 이어지며 필요한 만큼 전투 시간이 늘어납니다.</p>','반복 배치'),(f,form)=>{
+    const from=+f.get('from'),to=+f.get('to'),count=+f.get('count'),width=to-from,until=to+count*width;
+    const source=plan.actions.filter(v=>v.time>=from&&v.time<to);
+    const error=width<=0?'종료 시각을 시작 시각보다 크게 입력하세요.':!source.length?'구간 안에 배치한 액션이 없습니다.':until>300?'반복 종료 시각은 최대 300초입니다.':'';
+    if(error){const field=form.elements.to;field.setCustomValidity(error);field.reportValidity();form.oninput=()=>field.setCustomValidity('');return;}
+    for(let i=1;i<=count;i++)for(const v of source)plan.actions.push({...v,id:freshId(),time:+(v.time+i*width).toFixed(2)});
+    plan.duration=Math.max(plan.duration,Math.ceil(until));close();commit();toast(source.length*count+'개 액션을 반복 배치했습니다.');
+  });
+};
 $('add').onclick=()=>actionDialog();$('scenario').onclick=scenarioDialog;$('method').onclick=method;$('log-filter').onchange=logs;
 $('baseline').onclick=()=>{saved.baseline={title:plan.members.map(b=>opName(b.id)).join(' · '),duration:plan.duration,dps:result.dps,total:result.total,conditions:conditions(),plan:deep(plan)};save();summary();toast('비교 기준안을 저장했습니다.');};
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{if(b.dataset.preset===plan.preset)return;pause();plan=fetchPlan(b.dataset.preset);selected=null;cursor=0;commit();});
 $('reset').onclick=()=>modal('현재 예제 초기화',formShell('<p class="hint">현재 편성의 세팅과 타임라인을 기본 예제로 복원합니다. 저장한 비교 기준안은 유지됩니다.</p>','초기화'),()=>{plan=makePlan(model,plan.preset);selected=null;cursor=0;close();commit();});
-$('legend').innerHTML=['chain','battle','combo','ultimate','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span>빗금 · 실행 실패</span>';
+$('legend').innerHTML=['chain','battle','combo','ultimate','swap'].map(k=>`<span class="kind-${k}"><i></i>${tags[k]}</span>`).join('')+'<span><i class="marker-key">◆</i>부착·상태</span><span><i class="marker-key sp">◆</i>SP 회복</span><span>빗금 · 실행 실패</span>';
 $('loading').hidden=true;$('workspace').hidden=false;refresh();
 let resizeWidth=$('timeline-scroll').clientWidth;
 $('zoom').value=zoom;
