@@ -1,7 +1,7 @@
 import {loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet,forgeLevel} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=7;
+const engineVersion=8;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -118,7 +118,7 @@ function scenarioDialog(){
   const form=$('dialog-body').querySelector('form');form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 명중부터 단일 표적에 계속 접근할 수 있다고 가정합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 피해 포함 여부를 선택할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 전투 재능은 승진과 명중 시점의 상태를 확인합니다. 낙하 공격은 착지 시각에 배치합니다. 전원 최대 HP·고정 거리로 계산하므로 피격·회복·이동 속도는 DPS에 영향을 주지 않습니다. 보스 페이즈와 일부 무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 강제 부여한 상태의 지속시간·연소 틱과 확률 효과는 근사값입니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 명중부터 단일 표적에 계속 접근할 수 있다고 가정합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 피해 포함 여부를 선택할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 전투 재능은 승진과 명중 시점의 상태를 확인합니다. 낙하 공격은 착지 시각에 배치합니다. 전원 최대 HP·고정 거리로 계산하므로 피격·회복·이동 속도는 DPS에 영향을 주지 않습니다. 보스 페이즈와 일부 무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 일부 상태의 지속시간·연소 틱은 근사값입니다. 치명타로 발동하는 예술의 폭군과 M. I. 경찰용은 128개 발동 경로에서 기대 피해를 계산합니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{

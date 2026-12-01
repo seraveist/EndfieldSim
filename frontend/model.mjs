@@ -111,9 +111,9 @@ export function sheet(m,b){
     const row=skillRow(m.setSkills[rule.skillID],rule.skillLv);
     activeSets.push({id,name:ko(rule.suitName),bb:row.bb});
     applyCard(rule.skillID,row);
-    if(!['suit_fire_natr01','suit_atb01','suit_combo_cd01','suit_usp02'].includes(id))warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
+    if(!['suit_fire_natr01','suit_atb01','suit_combo_cd01','suit_usp02','suit_attri01','suit_criti01'].includes(id))warnings.push(ko(rule.suitName)+' 조건부 세트 효과');
   }
-  if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&!['wpn_sword_0006','wpn_lance_0015','wpn_lance_0007','wpn_funnel_0013'].includes(b.weapon))warnings.push(ko(w.name)+' 조건부 무기 효과');
+  if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&!['wpn_sword_0006','wpn_lance_0015','wpn_lance_0007','wpn_funnel_0013','wpn_funnel_0005','wpn_pistol_0010','wpn_pistol_0011'].includes(b.weapon))warnings.push(ko(w.name)+' 조건부 무기 효과');
   const p=b.potential,k=o.key;
   if(k==='laevat'&&p>=2){add(41,5,20);add(17,5,.15);}
   if(k==='yvonne'&&p>=2){add(41,5,20);add(9,5,.07);}

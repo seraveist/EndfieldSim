@@ -466,3 +466,89 @@ test('Xaihi Cryo damage taken checks the pre-hit state and uses her unlocked tie
   p.actions=p.actions.filter(a=>a.id!=='cold');
   near(hit(run(2),'inside').mult,hit(run(0),'inside').mult);
 });
+
+test('Yvonne merges consumed infliction into one Battle hit after applying Solidification',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.actions=[action('ice',0,t,'battle'),action('bomb',1,y,'battle')];
+  const r=simulate(m,p).rows[1],hits=r.events.filter(e=>e.damage);
+  assert.equal(hits.length,1);near(hits[0].ratio,2+1.2+1.6);
+  assert.ok(r.events.findIndex(e=>e.label==='동결 부여')<r.events.indexOf(hits[0]));
+});
+
+test('Yvonne P1 uses six half-second drone pulses; her own cinematic pauses the independent drone',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id);p.companionBasics=false;p.charged=true;
+  p.actions=[action('cold',0,t,'battle'),action('freeze',1,y,'battle'),action('final',3,y,'basic'),
+    action('drone',5,y,'combo')];
+  const events=()=>simulate(m,p).rows.find(r=>r.id==='drone').events;
+  const pulses=()=>events().filter(e=>e.label==='에너지 방출').map(e=>e.time);
+  const zero=pulses();assert.equal(zero.length,4);near(zero[1]-zero[0],.75);
+  p.members[0].potential=1;const one=pulses();assert.equal(one.length,6);near(one[0],5+19/30);near(one.at(-1)-one[0],2.5);
+  const explosion=events().find(e=>e.label==='종료 폭발');near(explosion.time,one[0]+3.5);
+  p.actions.push(action('ult',6,y,'ultimate'));const paused=pulses();
+  near(paused[0],one[0]);near(paused[1]-one[1],m.ops[y].timingProfile.skillWindows.ULT.seconds);
+  const row=simulate(m,p).rows.at(-1),shots=row.events.filter(e=>e.label==='궁극기 연사');
+  const terminal=row.events.filter(e=>['강화 막타','동결 추가타'].includes(e.label));
+  assert.equal(terminal.length,2);near(terminal[0].time,terminal[1].time);near(terminal[0].crit,shots.at(-1).crit);
+  near(terminal[0].critBonus,terminal[1].critBonus);near(terminal[0].critBonus,1.5);
+  near(terminal[1].ratio/terminal[0].ratio,2);
+  const clipped=simulate(m,{...p,duration:terminal[0].time});
+  assert.ok(clipped.log.every(e=>!['강화 막타','동결 추가타'].includes(e.label)));
+});
+
+test('Crit equipment advances on landed eligible critical hits, after damage, and expires',()=>{
+  const p=base('cryo'),[y,t]=p.members.map(b=>b.id),b=p.members[0];p.charged=true;p.companionBasics=false;p.duration=58;
+  Object.assign(b,{weapon:'wpn_pistol_0010',gear:['item_equip_t4_suit_criti01_body_02','item_equip_t4_suit_criti01_hand_02','item_equip_t4_suit_criti01_edc_03','']});
+  // Isolate proc rules at 0% and 100%, with the real items and skill data.
+  const setCrit=value=>({...m,ops:{...m.ops,[y]:{...m.ops[y],levels:m.ops[y].levels.map(l=>({...l,attributes:{...l.attributes,9:value}}))}}});
+  p.actions=[action('ice',0,t,'battle'),action('freeze',1,y,'battle'),action('final',3,y,'basic'),
+    action('combo',5,y,'combo'),action('late',48,y,'basic')];
+  const run=crit=>simulate(setCrit(crit),p);
+  const on=run(2),off=run(-2),first=(r,id)=>r.rows.find(a=>a.id===id).events.find(e=>e.damage);
+  const firstOn=first(on,'combo'),lastOn=on.rows.find(a=>a.id==='combo').events.find(e=>e.label==='종료 폭발');
+  assert.ok(firstOn.attack>first(off,'combo').attack);
+  assert.ok(lastOn.attack>firstOn.attack);assert.ok(lastOn.bonus>firstOn.bonus);
+  const lateOn=first(on,'late'),lateOff=first(off,'late');
+  near(lateOn.attack,lateOff.attack);near(lateOn.bonus,lateOff.bonus);
+  near(on.total,run(2).total);
+});
+
+test('Two crystal recipients retain Arts Amp independently',()=>{
+  const p=base('cryo'),[y,t,x]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.duration=25;
+  p.actions=[action('crystal',0,x,'battle'),action('first',0,y,'chain'),action('swap',4,t,'swap'),
+    action('second',4,t,'chain'),action('back',9,y,'swap'),action('test',9,y,'basic')];
+  const withCrystal=simulate(m,p);
+  assert.ok(withCrystal.rows.every(r=>r.valid));
+  const without=simulate(m,{...p,actions:p.actions.slice(1)});
+  near(withCrystal.rows.at(-1).events.find(e=>e.damage).mult/without.rows.at(-1).events.find(e=>e.damage).mult,1.13);
+});
+
+test('Tangtang and Gilberta retain their own Arts Susceptibility windows; Brigand is a separate damage-taken effect',()=>{
+  const p=base('cryo'),[y,t,,g]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.charged=true;p.initialSp=300;p.members[1].weapon='wpn_pistol_0011';
+  p.actions=[action('cold',0,t,'battle'),action('pool',2,t,'combo'),action('spout',5,t,'battle'),
+    action('gravity',8,g,'ultimate'),action('both',11,y,'basic'),action('one',17,y,'basic')];
+  const r=simulate(m,p);assert.ok(r.rows.every(q=>q.valid));
+  const hit=id=>r.rows.find(q=>q.id===id).events.find(e=>e.damage);
+  const gun=weaponSlots(m,p.members[1]).find(w=>w.key==='sk_wpn_pistol_0011').row.bb;
+  const kit=(b,kind,key)=>m.ops[b.id].skills[m.ops[b.id].pilot.skills[kind].id].ranks
+    .find(v=>v.level===b.ranks[kind]).blackboard.find(v=>v.key===key).value;
+  const tang=kit(p.members[1],'battle','rate_spellvulnerable'),gil=kit(p.members[3],'ultimate','spell_vulnerable_rate');
+  near(hit('both').mult,(1+tang+gil)*(1+gun.spell_damage_taken_up));
+  near(hit('one').mult,(1+tang)*(1+gun.spell_damage_taken_up));
+});
+
+test('Bonekrusha is spent on the next Battle cast; Funeral Song targets a different element',()=>{
+  const p=base('cryo'),[y,t,,g]=p.members.map(b=>b.id);
+  p.companionBasics=false;p.initialSp=300;p.charged=true;
+  p.members[1].gear=['item_equip_t4_suit_attri01_body_05','item_equip_t4_suit_attri01_hand_02','item_equip_t4_suit_attri01_edc_07',''];
+  p.members[3].weapon='wpn_funnel_0005';
+  p.actions=[action('base',0,t,'battle'),action('build',2,t,'combo'),action('used',5,t,'battle'),
+    action('ult',8,g,'ultimate'),action('boost',11,y,'basic'),action('again',17,t,'battle')];
+  const r=simulate(m,p);assert.ok(r.rows.every(q=>q.valid));
+  near(r.rows.find(q=>q.id==='used').bonekrusha,.3);near(r.rows.find(q=>q.id==='again').bonekrusha,0);
+  const song=weaponSlots(m,p.members[3]).find(w=>w.key==='sk_wpn_funnel_0005').row.bb;
+  const st=sheet(m,p.members[0]);
+  near(r.rows.find(q=>q.id==='boost').events.find(e=>e.damage).attack,st.attack+st.attackPerPct*song.atk_up);
+  near(r.rows.find(q=>q.id==='ult').events.find(e=>e.damage).attack,sheet(m,p.members[3]).attack);
+});

@@ -6,6 +6,36 @@ const elemName={Heat:'열기',Nature:'자연',Cryo:'냉기',Physical:'물리',El
 const reactions={Heat:'연소',Cryo:'동결',Nature:'부식',Electric:'감전'};
 const skillKinds=new Set(['battle','combo','ultimate']);
 const stackRatio=[1.6,2.4,3.2,4];
+const frozenDuration=layers=>4.75+layers;
+// Only crit-triggered equipment needs histories. Stratify 128 deterministic
+// proc paths per hit; damage itself still uses the analytic crit expectation.
+const procSamples=128;
+function critEquipment(s,base,now,weaponEligible){
+  const set=s.gearSets.suit_criti01,weapon=s.weaponKey==='sk_wpn_pistol_0010'?s.weapon:null;
+  s.procPaths??=Array.from({length:procSamples},()=>({mi:0,miEnd:-1,artzy:[],nextArtzy:0}));
+  const serial=s.procHit=(s.procHit??0)+1;
+  // Permute the 128 strata differently at each successive contact.
+  let hash=Math.imul(serial,0x9e3779b1);
+  hash=Math.imul(hash^(hash>>>16),0x85ebca6b);
+  let damageFactor=0,attack=0,bonus=0,crit=0;
+  for(const [index,path] of s.procPaths.entries()){
+    if(now>=path.miEnd-EPS)path.mi=0;
+    while(path.artzy.length&&path.artzy[0]<=now+EPS)path.artzy.shift();
+    const atk=base.attack+s.stats.attackPerPct*path.mi*(set?.atk_up??0);
+    const dmg=base.bonus+path.artzy.length*(weapon?.cryst_dmg_up2??0)*(base.cryo?1:0);
+    const chance=base.noCrit?0:clamp(base.crit+(set&&path.mi===set.max_stack?set.crit_up2:0),0,1);
+    damageFactor+=atk*(1+dmg)*(1+chance*base.cdmg);
+    attack+=atk;bonus+=dmg;crit+=chance;
+    const stratum=(Math.imul(index,(hash>>>8)|1)+hash)&(procSamples-1);
+    if((stratum+.5)/procSamples>=chance)continue;
+    if(set){path.mi=Math.min(set.max_stack,path.mi+1);path.miEnd=now+set.duration;}
+    if(weapon&&weaponEligible&&now+EPS>=path.nextArtzy){
+      if(path.artzy.length>=weapon.max_stack)path.artzy.shift();
+      path.artzy.push(now+weapon.duration);path.nextArtzy=now+.1;
+    }
+  }
+  return {damageFactor:damageFactor/procSamples,attack:attack/procSamples,bonus:bonus/procSamples,crit:crit/procSamples};
+}
 export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   const team=Object.fromEntries(plan.members.map(b=>{
     const o=m.ops[b.id],k=o.key;
@@ -31,20 +61,22 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   let buttonsFree=0,chainFree=0;
   let stacks=byKey.laevat?clamp(Math.trunc(initialMeltingFlame),0,4):0,wing=-1,flameIgnore=-1,linkUntil=-1,linkCount=0,heatStacks=0,heatUntil=-1;
   let inf=null,infN=0,infEnd=-1,crystal=0,crystalEnd=-1,pools=[],pursuit=-1;
-  let vul=0,vulEnd=-1,artsAmp=0,ampEnd=-1,ampOwner='',elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1,comboCryoTaken=0;
+  let vul=0,vulEnd=-1,elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1,comboCryoTaken=0;
   let oldenStare=null;
-  let fieldVul=0,fieldEnd=-1,serialBurn=0;
+  let serialBurn=0;
   const states={},target=m.targets[plan.target],rule=m.rules;
   const gaugeMax=target?.staggerGauge??0;
   let gauge=gaugeMax,brokenUntil=-1,canFinish=false,physicalStacks=0,physicalUntil=-1;
   // Inputs and cooldowns follow the stage clock. During a combo the caster
   // keeps moving while other actors and status timers slow. Cutscenes stop
   // other actors and SP regeneration; status timers continue through them.
-  const clock={stage:0,status:0,world:0,...Object.fromEntries(Object.keys(team).map(id=>[id,0]))};
+  const drone=byKey.yvonne?'summon/'+byKey.yvonne.o.id:null;
+  const clock={stage:0,status:0,world:0,...(drone?{[drone]:0}:{}),...Object.fromEntries(Object.keys(team).map(id=>[id,0]))};
   let phase=null;
   function rate(lane){
     if(!phase||lane==='stage'||lane===phase.actor)return 1;
     if(phase.kind==='ultimate')return lane==='status'?1:0;
+    if(lane===drone&&phase.actor===byKey.yvonne?.o.id)return 1;
     return rule.clocks.comboSlowWorldFactorRepresentative;
   }
   function wallAt(lane,deadline){
@@ -79,14 +111,14 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   const sample=()=>points.push({time:t,sp,spRate:rate('world')*rule.sp.regenPerWorldSecond,gauge,gaugeMax,brokenUntil:wallAt('status',brokenUntil),canFinish,physicalStacks:now(physicalUntil)?physicalStacks:0,physicalUntil:wallAt('status',physicalUntil),energy:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.energy])),ready:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.window])),stacks,infEnd:wallAt('status',infEnd),inf:now(infEnd)?inf:null,infN:now(infEnd)?infN:0});
   // Each effect has one expiry per source. Different sources of the same
   // non-stacking team effect contribute only their strongest active value.
-  function apply(r,key,value,seconds,lane='status'){
+  function apply(r,key,value,seconds,lane='status',label='무기 효과'){
     const buff={value,lane,end:clock[lane]+seconds};
     const source=team[r.actor];
     source.effects[key]=buff;
     if(lane==='world'){
-      entry(r,'무기 효과 발동',{effectKey:key});
+      entry(r,label+' 발동',{effectKey:key});
       add(buff.end,-1,()=>{
-        if(source.effects[key]===buff)entry(r,'무기 효과 종료',{effectKey:key});
+        if(source.effects[key]===buff)entry(r,label+' 종료',{effectKey:key});
       },lane);
     }
   }
@@ -94,6 +126,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     const buff=s.effects[key];
     return buff&&clock[buff.lane??'status']<buff.end-EPS?buff.value:0;
   }
+  const totalEffect=key=>Object.values(team).reduce((sum,s)=>sum+effect(s,key),0);
   const teamEffect=key=>Math.max(0,...Object.values(team).map(s=>effect(s,key)));
   function supportApplied(s,r){
     const set=s.gearSets.suit_usp02;
@@ -154,24 +187,32 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       bonus+=s.comboStacks.filter(now).length*(s.gearSets.suit_combo_cd01?.spell_up??0);
     }
     if(el==='Heat')bonus+=effect(s,'scorchingFangs')+effect(s,'combustionHeat')+teamEffect('teamInflictHeat');
+    if(el==='Cryo')bonus+=effect(s,'brigandCryo');
+    if(!options.system&&kind==='battle'&&r.bonekrusha)bonus+=r.bonekrusha;
     if(el==='Nature')bonus+=effect(s,'corrosionNature');
     if(el==='Heat'||el==='Physical')bonus+=effect(s,'selfInflictDamage')+teamEffect('teamHeatSusceptDamage');
     if(!options.system&&(kind==='chain'||kind==='basic'))bonus+=effect(s,'ultimateBasicDamage');
-    const extraAmp=(now(ampEnd)&&r.actor===ampOwner&&el!=='Physical'?artsAmp:0)+(now(elementAmpEnd)&&['Cryo','Nature'].includes(el)?elementAmp:0);
-    const suscept=(now(vulEnd)?vul:0)+(el==='Heat'&&now(wing)?(byKey.camille?.wingVul??0):0)+(el!=='Physical'&&now(fieldEnd)?fieldVul:0);
+    const extraAmp=(el!=='Physical'?effect(s,'crystalArtsAmp'):0)+(now(elementAmpEnd)&&['Cryo','Nature'].includes(el)?elementAmp:0);
+    const suscept=(now(vulEnd)?vul:0)+(el==='Heat'&&now(wing)?(byKey.camille?.wingVul??0):0)+(el!=='Physical'?totalEffect('fieldArtsSusceptibility'):0);
     const cor=state('부식'),shred=cor?Math.min(12,3.6+.84*Math.floor(clock.status-cor.start)):0;
     const resist=(target?.clientResistancePoints?.[el]??0)-shred+(k==='laevat'&&el==='Heat'&&now(flameIgnore)?heart.ignore_fire_resist:0);
     const breakMultiplier=now(brokenUntil)?rule.damage.staggerAfterBreak:1;
     if(now(brokenUntil))bonus+=a[61]??0;
-    const artsTaken=el==='Physical'?0:teamEffect('corrosionArtsTaken');
+    const artsTaken=el==='Physical'?0:teamEffect('corrosionArtsTaken')+teamEffect('brigandArtsTaken');
     const mult=(1+artsTaken)*breakMultiplier*(options.finisherMultiplier??1)*(1+extraAmp)*(1+suscept)*(1+(options.system||options.ignoreLink?0:r.link??0))*(el==='Cryo'&&now(comboCryoEnd)?1+comboCryoTaken:1);
     let crit=options.noCrit?0:(a[9]??.05)+(options.crit??0),cdmg=(a[10]??.5)+(options.critDmg??0);
     if(k==='yvonne'&&s.talents[1]){
       const frost=s.talents[1].bb;
-      cdmg+=state('동결')?frost.status_up:now(infEnd)&&inf==='Cryo'?frost.inflict_up:0;
+      cdmg+=state('동결')?frost.status_up+(s.b.potential>=3?.2:0):now(infEnd)&&inf==='Cryo'?frost.inflict_up+(s.b.potential>=3?.1:0):0;
     }
-    const attack=(s.stats.attack+s.stats.attackPerPct*teamEffect('teamSpAttack'))*(options.atkMult??1);
-    const value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
+    const anthem=Math.max(0,...Object.values(team).filter(ally=>ally.o.charTypeId!==s.o.charTypeId).map(ally=>effect(ally,'differentElementAttack')));
+    let attack=s.stats.attack+s.stats.attackPerPct*(teamEffect('teamSpAttack')+anthem+(options.attackPct??0));
+    let value;
+    if(s.gearSets.suit_criti01||s.weaponKey==='sk_wpn_pistol_0010'){
+      const weighted=critEquipment(s,{attack,bonus,crit,cdmg,cryo:el==='Cryo',noCrit:options.noCrit},clock.world,!options.system&&(kind==='combo'||kind==='battle'));
+      ({attack,bonus,crit}=weighted);
+      value=expectedDamage(weighted.damageFactor,ratio,plan.defense,resist,0,0)*mult;
+    }else value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
     r.damage+=value;totals[r.actor]+=value;
     if(r.companion)companionTotals[r.actor]+=value;
     if(!engaged&&plan.companionBasics!==false&&companionContacts==null){
@@ -197,6 +238,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
   }
   function inflict(el,r){
     const s=team[r.actor];
+    if(el==='Cryo'&&s.weaponKey==='sk_wpn_pistol_0011'&&['battle','ultimate'].includes(r.kind))apply(r,'brigandCryo',s.weapon.cryst_dmg_up2,s.weapon.duration,'world');
     if(el==='Heat'&&skillKinds.has(r.kind)){
       if(s.weaponKey==='sk_wpn_lance_0015')apply(r,'teamInflictHeat',s.weapon.fire_dmg_up,s.weapon.duration2);
       if(s.weaponKey==='sk_wpn_lance_0007')apply(r,'selfInflictDamage',s.weapon.dmg_up,s.weapon.duration);
@@ -209,7 +251,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       if(old==='Heat')open('camille',r);
       if(el==='Cryo')open('tangtang',r);
       system(r,stackRatio[n-1],'아츠 반응',el);
-      reaction(reactions[el],({Heat:10,Cryo:6,Nature:15,Electric:12})[el],r,n);return;
+      reaction(reactions[el],({Heat:10,Cryo:frozenDuration(n),Nature:15,Electric:12})[el],r,n);return;
     }else{inf=el;infN=1;}
     infEnd=clock.status+20;entry(r,elemName[el]+' 부착 '+infN+'스택');if(el==='Cryo')open('tangtang',r);
   }
@@ -218,14 +260,14 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       setStack(infN,r);inf=null;infN=0;infEnd=-1;open('camille',r);
     }
   }
-  function finalStrike(r,spValue){
+  function finalStrike(r,spValue,wasFrozen=!!state('동결')){
     if(driver!==r.actor)return;
     absorbHeat(r);
     if(!now(infEnd)&&!now(physicalUntil))open('ardelia',r);
-    if(state('동결'))open('yvonne',r);
+    if(wasFrozen)open('yvonne',r);
     if(crystal&&now(crystalEnd)){
       crystal--;const s=byKey.seraph;const d=rankData(s.o,s.b,'battle').bb;
-      artsAmp=d.atk_up+(s.b.potential>=1?.05:0);ampEnd=clock.status+d.buff_duration;ampOwner=r.actor;supportApplied(s,r);
+      apply(r,'crystalArtsAmp',d.atk_up+(s.b.potential>=1?.05:0),d.buff_duration);supportApplied(s,r);
       if(!crystal)open('seraph',r);
     }
     recover(r,spValue);
@@ -326,8 +368,9 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     inflict('Cryo',r);
     if(!fromDive)recover(r,n*(bb.atb_return+(p>=1?5:0)),true);
     if(n){
-      fieldVul=(n>1?bb.rate_spellvulnerable_02:bb.rate_spellvulnerable)+(p>=3?.05:0);
-      fieldEnd=clock.status+bb.duration_spellvulnerable;supportApplied(s,r);
+      apply(r,'fieldArtsSusceptibility',(n>1?bb.rate_spellvulnerable_02:bb.rate_spellvulnerable)+(p>=3?.05:0),bb.duration_spellvulnerable);
+      if(s.weaponKey==='sk_wpn_pistol_0011')apply(r,'brigandArtsTaken',s.weapon.spell_damage_taken_up,s.weapon.duration2,'world');
+      supportApplied(s,r);
     }
     const talentBonus=fromDive?s.talents[1].bb.dmg_up_water_ult+(p>=5?.8:0):0;
     const ratio=bb.display_atk_scale2*(1+n)*(p>=3?1.1:1)/6;
@@ -419,11 +462,16 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
         entry(r,'물리·아츠 취약 부여',{susceptibility:vul});
         if(s.talents[1])impact(6.3,bb.atk_scale,null,'재능 추가 돌진',bb.poise);},null,bb.poise);
       if(k==='seraph')next(.4,()=>{onTeamEnergy();crystal=2;crystalEnd=clock.status+bb.duration;entry(r,'보조 결정 · 회복 2회');});
-      if(k==='yvonne')addImpact(.5+flight,bb.atk_scale,()=>{if(now(infEnd)&&['Cryo','Nature'].includes(inf)){
-        const n=infN;inf=null;infN=0;infEnd=-1;hit(r,bb.atk_scale2+bb.atk_scale_layer*n,'부착 소모 '+n+'스택');reaction('동결',6,r,n);
-        if(s.talents[0]){s.quickFinalUntil=clock.status+15;entry(r,s.talents[0].name+' · 다음 평타는 강력한 일격');}
-        gainEnergy(s,bb.usp_base+n*bb.usp_layer);
-      }if(p>=4)recover(r,10,true);},null,bb.poise);
+      if(k==='yvonne')next(.5+flight,()=>{
+        let ratio=bb.atk_scale;
+        if(now(infEnd)&&['Cryo','Nature'].includes(inf)){
+          const n=infN;inf=null;infN=0;infEnd=-1;
+          reaction('동결',frozenDuration(n),r,n);ratio+=bb.atk_scale2+bb.atk_scale_layer*n;
+          if(s.talents[0]){s.quickFinalUntil=clock.status+15;entry(r,s.talents[0].name+' · 다음 평타는 강력한 일격');}
+          gainEnergy(s,bb.usp_base+n*bb.usp_layer);
+        }
+        hit(r,ratio,names.battle,{poise:bb.poise});onTeamEnergy();if(p>=4)recover(r,10,true);
+      });
       if(k==='tangtang'){
         const scale=p>=3?1.1:1;
         for(let i=1;i<5;i++)impact(.9+i*.1,bb.atk_scale_1*scale,null,'배틀 스킬 '+(i+1)+'타',bb.poise1);
@@ -446,8 +494,18 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       if(k==='seraph')impact(.55+flight,bb.atk_scale,()=>{earned();if(s.talents[0]&&(state('동결')||now(infEnd)&&inf==='Cryo')){comboCryoTaken=s.talents[0].bb.cryst_up;comboCryoEnd=clock.status+s.talents[0].bb.duration;}inflict('Cryo',r);},null,bb.poise);
       if(k==='tangtang')impact(.8667,bb.atk_scale*(p>=1?1.2:1),()=>{earned();pools=pools.filter(end=>now(end)).slice(-1);pools.push(clock.status+bb.duration_water);},null,bb.poise);
       if(k==='yvonne'){
-        const n=bb.maxcnt+(p>=1?2:0);for(let i=0;i<n;i++)impact(.35+i*bb.interval,bb.atk_scale_tick,()=>{if(!awarded){earned();gainEnergy(s,bb.usp_extra+(p>=1?15:0));}},'에너지 방출');
-        impact(.35+n*bb.interval,bb.atk_scale_boom,()=>reaction('동결',6,r),'종료 폭발',bb.poise);
+        const count=p>=1?6:bb.maxcnt,interval=p>=1?.5:bb.interval;
+        const armed=clock[drone]+19/30;
+        for(let i=0;i<count;i++)add(armed+i*interval,0,()=>{
+          hit(r,bb.atk_scale_tick,'에너지 방출');
+          if(!awarded){earned();gainEnergy(s,p>=1?25:bb.usp_extra);}
+        },drone);
+        // The three-second pulse buff starts a separate finisher buff with a
+        // 0.5s first tick. It forces tier-I Solidification before the explosion.
+        add(armed+bb.duration+.5,0,()=>{
+          reaction('동결',frozenDuration(1)+2,r);
+          hit(r,bb.atk_scale_boom,'종료 폭발',{poise:bb.poise});
+        },drone);
       }
       if(k==='aglina')impact(1.6,bb.atk_scale*(p>=5?1.3:1),()=>{
         earned();
@@ -461,6 +519,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
     }
     if(kind==='ultimate'){
       const cut=s.o.timingProfile.skillWindows.ULT.seconds;
+      if(s.weaponKey==='sk_wpn_funnel_0005')next(cut,()=>apply(r,'differentElementAttack',s.weapon.atk_up,s.weapon.duration,'world'));
       if(s.weaponKey==='sk_wpn_sword_0006')next(cut,()=>apply(r,'ultimateBasicDamage',s.weapon.normal_atk_up,s.weapon.duration,'world'));
       if(['laevat','yvonne'].includes(k)){control(r.actor);s.ult=formClock(s)+bb.duration+(k==='yvonne'?cut:0);}
       if(k==='camille'){
@@ -469,7 +528,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       }
       if(k==='wolfgd'){s.o.timingProfile.skillHits.ULT.forEach((h,i)=>impact(h.at,bb.atk_scale,i===4?()=>reaction('연소',10,r):null,null,bb.poise));if(p>=5)s.cd.combo=t;}
       if(k==='seraph')next(cut,()=>{elementAmp=(bb.atk_up+Math.min(bb.wisd_max,bb.wisd_up*s.stats.attrs[41]))*(p>=5?1.1:1);elementAmpEnd=clock.status+bb.duration;supportApplied(s,r);entry(r,'냉기·자연 증폭');});
-      if(k==='aglina')impact(2,bb.atk_scale,()=>{inflict('Nature',r);fieldVul=bb.spell_vulnerable_rate*(1+(now(physicalUntil)?physicalStacks:0)*bb.spell_vulnerable_perstack);fieldEnd=clock.status+bb.duration;supportApplied(s,r);},null,bb.poise);
+      if(k==='aglina')impact(2,bb.atk_scale,()=>{inflict('Nature',r);apply(r,'fieldArtsSusceptibility',bb.spell_vulnerable_rate*(1+(now(physicalUntil)?physicalStacks:0)*bb.spell_vulnerable_perstack),bb.duration,'world','중력장 아츠 취약');supportApplied(s,r);},null,bb.poise);
       if(k==='ardelia'){r.note='복제 양 전탄 명중 가정';for(let i=0;i<Math.floor((bb.duration+(p>=3?1:0))/bb.interval+.01);i++)impact(cut+i*bb.interval,bb.atk_scale,null,null,bb.poise);}
       if(k==='tangtang'){
         const field={row:r,scale:p>=5?1.15:1};
@@ -483,16 +542,27 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
         });
       }
       if(k==='yvonne'){
-        const seq=s.o.timingProfile.ultimateBarrage;let f=seq.opens,step=0,n=0;
+        const seq=s.o.timingProfile.ultimateBarrage;
+        const layer=skillRow(s.o.skills[s.o.id+'_ult_attack1_1'],s.b.ranks.ultimate).bb;
+        const critEffects=stacks=>({kind:'basic',crit:stacks*layer.normal_dmg_up,
+          critDmg:(stacks===layer.layer?stacks*layer.crit_rate_up:0)+(p>=5?.3:0),attackPct:p>=5?.1:0});
+        let f=seq.opens,step=0,n=0;
         while(f<seq.opens+bb.duration*30){
           const move=seq.moves[Math.min(step,seq.loop)];
           move.hits.forEach((frame,i)=>{if(f+frame>=seq.opens+bb.duration*30)return;
-            const stacksNow=n;if(move.stacking[i])n=Math.min(seq.stackCap,n+1);
-            next((f+frame)/30,()=>hit(r,bb.atk_scale1,'궁극기 연사',{kind:'basic',crit:stacksNow*.03,critDmg:(stacksNow===10?.6:0)+(p>=5?.3:0),atkMult:p>=5?1.1:1}));
+            if(move.stacking[i])n=Math.min(layer.layer,n+1);
+            const modifiers=critEffects(n);
+            next((f+frame)/30,()=>hit(r,bb.atk_scale1,'궁극기 연사',modifiers));
           });f+=move.frames;step++;
         }
         const end=(seq.opens+bb.duration*30+seq.end.hit)/30;s.lock=clock[r.actor]+end;r.duration=end;
-        next(end,()=>{hit(r,bb.atk_scale2,'강화 막타',{kind:'basic',poise:bb.poise});if(state('동결')){hit(r,bb.atk_scale_extra,'동결 추가타',{kind:'basic'});delete states['동결'];}});
+        next(end,()=>{
+          const modifiers=critEffects(Math.min(layer.layer,n+1));
+          hit(r,bb.atk_scale2,'강화 막타',{...modifiers,poise:bb.poise});
+          const frozen=!!state('동결');
+          if(frozen){hit(r,bb.atk_scale_extra,'동결 추가타',modifiers);delete states['동결'];}
+          finalStrike(r,0,frozen);
+        });
       }
     }
   }
@@ -542,6 +612,9 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts}={}){
       entry(previous,'후속 스킬로 동작 종료');
     }
     r.valid=true;endPreviousPause(s);r.eligible=cost-Math.min(cost,returned);returned=Math.max(0,returned-cost);sp-=cost;
+    const bone=s.gearSets.suit_attri01;
+    if(bone&&kind==='combo')s.boneStacks=Math.min(bone.max_stack,(s.boneStacks??0)+1);
+    if(bone&&kind==='battle'){r.bonekrusha=(s.boneStacks??0)*bone.dmg_up;s.boneStacks=0;}
     if(kind==='combo')s.window=-1;
     if(kind==='ultimate')s.energy=0;
     if(kind!=='combo'&&!(enh&&key==='camille')&&now(linkUntil)&&linkCount){r.link=rule.damage.linkByStack[kind][linkCount-1];linkCount=0;linkUntil=-1;}
