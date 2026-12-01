@@ -18,6 +18,16 @@ def verify_combat(read, manifest):
     check(set(pilots) == {op for p in rules["parties"].values() for op in p["members"]}, "Pilot roster")
     for preset in rules["parties"].values():
         check(len(set(preset["members"])) == 4 and preset["driver"] in preset["members"], "Invalid pilot party")
+        for phase in ("opening", "branches"):
+            for step in preset["rotation"][phase]:
+                check(step["actor"] in preset["members"] and step["action"] in ("battle", "combo", "ultimate", "basicChain")
+                      and step["when"], "Invalid pilot rotation")
+        gear_test = preset["gearTest"]
+        gear = read("gear")
+        check({gear[k]["partType"] for k in gear_test["pieces"]} == {0, 1, 2} and
+              all(gear[k]["suitID"] == gear_test["set"] for k in gear_test["pieces"]) and
+              read("gear-sets")[gear_test["set"]]["list"][0]["equipCnt"] == len(gear_test["pieces"]),
+              "Invalid gear threshold fixture")
     check(manifest["counts"]["targetProfiles"] == len(targets), "Target count")
     check({"Skill Points", "Ultimate Energy", "Damage calculation", "Arts Reaction", "Stagger"} <=
           read("combat/mechanics-sources").keys(), "Missing mechanics evidence")
@@ -68,6 +78,13 @@ def verify_combat(read, manifest):
     check(y["maxcnt"] == sample["tickCount"] and math.isclose(unit * y["atk_scale_tick"], sample["tick"], abs_tol=0.001)
           and math.isclose(unit * y["atk_scale_boom"], sample["explosion"], abs_tol=0.001)
           and sample["tickCount"] * sample["tick"] + sample["explosion"] == sample["total"], "Yvonne damage fixture")
+    measured = cases["measuredCombustionRatio"]
+    ratios = rules["status"]["damageRatiosByConsumedStacks"]["combustionPerSecond"]
+    check(math.isclose(ratios[-1] / ratios[0], measured["fourStackHit"] / measured["oneStackHit"],
+                       rel_tol=measured["relativeTolerance"]), "Measured Combustion ratio")
+    measured = cases["measuredRegen"]
+    frames = rules["sp"]["perSegment"] / rules["sp"]["regenPerWorldSecond"] * measured["fps"]
+    check(abs(frames - measured["framesPer100Sp"]) <= measured["toleranceFrames"], "Measured regen")
     sample = cases["neutralCrit"]
     plain = sample["attack"] * sample["ratio"] * 100 / (100 + sample["defense"])
     critical = plain * (1 + sample["critBonus"])

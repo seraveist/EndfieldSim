@@ -44,7 +44,7 @@ def missing_references(roots, buffs):
     return sorted(missing)
 
 
-def pilot_operators(rules, operators, skills, actions, effects, weapons, equipment, groups, profiles):
+def pilot_operators(rules, operators, skills, actions, effects, weapons, equipment, groups, profiles, sets):
     buffs = {key: row for group in groups.values() for key, row in group.items()}
     result = {}
     rank = rules["baseline"]["skillRank"]
@@ -64,11 +64,18 @@ def pilot_operators(rules, operators, skills, actions, effects, weapons, equipme
             checked_weapons = [op["defaultWeaponId"]]
             if owner == party["driver"]:
                 checked_weapons.append(party["weaponTest"])
+            by_source = {"operator": missing_references(roots, buffs)}
             for key in checked_weapons:
-                roots.update(buff_ids([equipment[sid] for sid in weapons[key]["weaponSkillList"]]))
+                direct = buff_ids([equipment[sid] for sid in weapons[key]["weaponSkillList"]])
+                by_source[key] = missing_references(direct, buffs)
+            if owner == party["driver"]:
+                set_id = party["gearTest"]["set"]
+                direct = buff_ids([equipment[tier["skillID"]] for tier in sets[set_id]["list"] if tier.get("skillID")])
+                by_source[set_id] = missing_references(direct, buffs)
+            missing = sorted({k for ids in by_source.values() for k in ids})
             result[owner] = {"name": op["name"]["ko"], "skills": selected, "defaultWeapon": op["defaultWeaponId"],
                              "checkedWeapons": checked_weapons, "finalStrikeSp": profile.get("finalStrikeSp"),
                              "explicitSkillHitLists": sorted(profile.get("skillHits", {})),
-                             "timingCaveat": profile.get("uncertain"),
-                             "unresolvedLiteralBuffIds": missing_references(roots, buffs)}
+                             "timingCaveat": profile.get("uncertain"), "missingLiteralBuffIdsBySource": by_source,
+                             "unresolvedLiteralBuffIds": missing}
     return result

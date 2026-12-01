@@ -38,7 +38,20 @@
     "potential": 0,
     "equipmentPolicy": "specify actual legal weapon/essence/gear and refinements for a published build; record omitted items",
     "uncontrolledBasics": "report separately as omitted unless modeled",
-    "startingHPFraction": 1
+    "startingHPFraction": 1,
+    "controlBuild": {
+      "weapon": "operator default",
+      "weaponLevel": 1,
+      "weaponPotential": 0,
+      "weaponBreakStage": 0,
+      "essence": null,
+      "gearSlots": [
+        null,
+        null,
+        null,
+        null
+      ]
+    }
   },
   "sp": {
     "shared": true,
@@ -238,7 +251,74 @@
         "chr_0025_ardelia"
       ],
       "weaponTest": "wpn_sword_0006",
-      "rotationSource": "heatRotation"
+      "rotationSource": "heatRotation",
+      "gearTest": {
+        "set": "suit_fire_natr01",
+        "pieces": [
+          "item_equip_t4_suit_fire_natr01_body_01",
+          "item_equip_t4_suit_fire_natr01_hand_01",
+          "item_equip_t4_suit_fire_natr01_edc_01"
+        ],
+        "stage": 0
+      },
+      "rotation": {
+        "type": "condition-based example",
+        "opening": [
+          {
+            "actor": "chr_0033_camille",
+            "action": "battle",
+            "when": "available SP; apply Heat on impact"
+          },
+          {
+            "actor": "chr_0006_wolfgd",
+            "action": "combo",
+            "when": "fresh Arts Infliction and combo ready; grenade applies Heat on impact"
+          },
+          {
+            "actor": "chr_0016_laevat",
+            "action": "basicChain",
+            "when": "continue while allies act; controlled Final Strike after Heat lands"
+          },
+          {
+            "actor": "chr_0033_camille",
+            "action": "combo",
+            "when": "Heat consumed or absorbed and combo ready"
+          }
+        ],
+        "branches": [
+          {
+            "actor": "chr_0025_ardelia",
+            "action": "combo",
+            "when": "controlled Final Strike on target with no Vulnerability or Arts Infliction; verify order on same hit"
+          },
+          {
+            "actor": "chr_0025_ardelia",
+            "action": "battle",
+            "when": "Corrosion has landed and SP allows; consume to grant susceptibilities"
+          },
+          {
+            "actor": "chr_0016_laevat",
+            "action": "battle",
+            "when": "Melting Flame = 4 at cast and sufficient shared SP"
+          },
+          {
+            "actor": "chr_0016_laevat",
+            "action": "combo",
+            "when": "Combustion or Corrosion event and combo ready"
+          },
+          {
+            "actor": "chr_0033_camille",
+            "action": "ultimate",
+            "when": "energy full; apply special battle variant window"
+          },
+          {
+            "actor": "chr_0016_laevat",
+            "action": "ultimate",
+            "when": "energy full; switch controlled actor and use enhanced chains"
+          }
+        ],
+        "repeat": "carry resources, buffs and cooldowns; never force an unavailable step"
+      }
     },
     "cryo": {
       "driver": "chr_0017_yvonne",
@@ -249,7 +329,89 @@
         "chr_0013_aglina"
       ],
       "weaponTest": "wpn_pistol_0010",
-      "rotationSource": "cryoRotation"
+      "rotationSource": "cryoRotation",
+      "gearTest": {
+        "set": "suit_criti01",
+        "pieces": [
+          "item_equip_t4_suit_criti01_body_01",
+          "item_equip_t4_suit_criti01_hand_01",
+          "item_equip_t4_suit_criti01_edc_01"
+        ],
+        "stage": 0
+      },
+      "rotation": {
+        "type": "condition-based example",
+        "opening": [
+          {
+            "actor": "chr_0011_seraph",
+            "action": "battle",
+            "when": "start crystal"
+          },
+          {
+            "actor": "chr_0017_yvonne",
+            "action": "basicChain",
+            "when": "land two controlled Final Strikes across two chains to exhaust crystal heals"
+          },
+          {
+            "actor": "chr_0011_seraph",
+            "action": "combo",
+            "when": "crystal heals exhausted; Cryo applied on hit"
+          },
+          {
+            "actor": "chr_0027_tangtang",
+            "action": "combo",
+            "when": "fresh Cryo application or Arts Burst and combo ready"
+          },
+          {
+            "actor": "chr_0027_tangtang",
+            "action": "battle",
+            "when": "consume available whirlpools; waterspouts apply Cryo once"
+          },
+          {
+            "actor": "chr_0017_yvonne",
+            "action": "battle",
+            "when": "Cryo or Nature stacks present; consume, then force Solidification"
+          },
+          {
+            "actor": "chr_0017_yvonne",
+            "action": "basicChain",
+            "when": "controlled Final Strike lands during Solidification"
+          },
+          {
+            "actor": "chr_0017_yvonne",
+            "action": "combo",
+            "when": "window open; four pulses and one explosion with one extra-energy award"
+          }
+        ],
+        "branches": [
+          {
+            "actor": "chr_0013_aglina",
+            "action": "combo",
+            "when": "Arts Reaction occurred; Lift/Shatter can change Solidification and the next Final Strike"
+          },
+          {
+            "actor": "chr_0011_seraph",
+            "action": "ultimate",
+            "when": "energy full; schedule before damage window"
+          },
+          {
+            "actor": "chr_0013_aglina",
+            "action": "ultimate",
+            "when": "energy full; record Nature application and Arts Susceptibility"
+          },
+          {
+            "actor": "chr_0017_yvonne",
+            "action": "ultimate",
+            "when": "energy full; maintain eligible state at final hit"
+          },
+          {
+            "actor": "chr_0027_tangtang",
+            "action": "ultimate",
+            "when": "energy full; explicitly choose whether to end with a dive"
+          }
+        ],
+        "repeat": "carry resources and check Final Strike, Solidification and ultimate energy again"
+      }
     }
   },
   "neutralTarget": {
@@ -307,6 +469,18 @@
       "eligibleSp": 100,
       "receiverEfficiencyBonus": 0.2,
       "expected": 7.8
+    },
+    "measuredRegen": {
+      "measurement": 20,
+      "fps": 60,
+      "framesPer100Sp": 751,
+      "toleranceFrames": 4
+    },
+    "measuredCombustionRatio": {
+      "measurement": 5,
+      "oneStackHit": 1586,
+      "fourStackHit": 3964,
+      "relativeTolerance": 0.002
     }
   }
 }

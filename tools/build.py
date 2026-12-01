@@ -233,7 +233,7 @@ def build(client, reference, out):
         raise ValueError("Review combat rules for the new client version")
     targets = target_profiles(load(ref / "enemies.json"), table("EnemyTable"), table("EnemyAttributeTemplateTable"))
     pilots = pilot_operators(rules, operator_index, native_skills, frames, talent_effects, weapons,
-                            equipment, buff_groups, timing_by_id)
+                            equipment, buff_groups, timing_by_id, sets)
     write(out / "combat/rules.json", rules)
     write(out / "combat/targets.json", targets)
     write(out / "combat/pilots.json", pilots)
