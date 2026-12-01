@@ -26,4 +26,4 @@
 
 ## 검사
 
-Node.js 22 이상에서 `node --test frontend/tests/engine.test.mjs`를 실행한다. `node frontend/tests/browser.mjs`는 설치된 Chrome으로 실제 `/EndfieldSim/` 하위 경로에서 입력·드래그·저장·모바일 레이아웃을 검사한다. Chrome 실행 파일은 `CHROME_BIN`으로 지정할 수 있다. GitHub Actions의 **Test simulator** 실행에서 데스크톱·모바일 스크린샷을 받을 수 있다.
+Node.js 22 이상에서 `node --test frontend/tests/engine.test.mjs`를 실행한다. `node frontend/tests/browser.mjs`는 설치된 Chrome으로 실제 `/EndfieldSim/` 하위 경로에서 입력·드래그·저장·모바일 레이아웃을 검사한다. Chrome 실행 파일은 `CHROME_BIN`으로 지정할 수 있다. GitHub Actions의 **Test simulator → simulator-preview** 아티팩트에는 더블클릭으로 열 수 있는 오프라인 테스트 화면 `EndfieldSim-preview.html`과 데스크톱·모바일 스크린샷이 들어 있다. 사이트와 같은 소스·데이터로 생성하며 `node frontend/preview.mjs EndfieldSim-preview.html`로도 만들 수 있다.

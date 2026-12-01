@@ -23,8 +23,14 @@ jobs:
         env:
           PREVIEW_DIR: ${{ runner.temp }}/previews
         run: node frontend/tests/browser.mjs
-      - name: Save desktop and mobile previews
+      - name: Package and test the offline preview
+        env:
+          OFFLINE_PREVIEW: ${{ runner.temp }}/previews/EndfieldSim-preview.html
+        run: |
+          node frontend/preview.mjs "$OFFLINE_PREVIEW"
+          node frontend/tests/browser.mjs
+      - name: Save the test page and desktop and mobile previews
         uses: actions/upload-artifact@v4
         with:
           name: simulator-preview
-          path: ${{ runner.temp }}/previews/*.png
+          path: ${{ runner.temp }}/previews/

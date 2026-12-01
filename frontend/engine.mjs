@@ -16,6 +16,7 @@ export function simulate(m,plan){
   const totals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
   const rows=[],log=[],queue=[],warnings=new Set(),points=[];
   let sp=clamp(plan.initialSp,0,300),returned=0,t=0,serial=0,driver=plan.driver;
+  let buttonsFree=0,chainFree=0;
   let stacks=0,wing=-1,flameIgnore=-1,linkUntil=-1,linkCount=0,heatStacks=0,heatUntil=-1;
   let inf=null,infN=0,infEnd=-1,crystal=0,crystalEnd=-1,pools=[],pursuit=-1;
   let vul=0,vulEnd=-1,artsAmp=0,ampEnd=-1,ampOwner='',elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1;
@@ -214,11 +215,12 @@ export function simulate(m,plan){
     const s=team[a.actor];if(!s)return;
     const r={...a,valid:false,events:[],damage:0,duration:duration(s.o,a.kind),spBefore:sp,stacksBefore:stacks,energyBefore:s.energy};
     rows.push(r);const fail=reason=>{r.reason=reason;entry(r,reason);};
-    if(a.kind==='swap'){if(t+EPS<(team[driver]?.lock??0))return fail('조작자 행동 중');driver=a.actor;r.valid=true;entry(r,'조작자 교대');return;}
+    if(a.kind==='swap'){if(t+EPS<Math.max(buttonsFree,chainFree,s.lock,team[driver]?.lock??0))return fail('조작자 행동 중');driver=a.actor;r.valid=true;entry(r,'조작자 교대');return;}
     if(s.lock>t+EPS)return fail('행동 중 · '+s.lock.toFixed(2)+'초까지');
     const next=(dt,fn)=>add(t+dt,0,fn);
     if(['chain','basic'].includes(a.kind)){
       if(driver!==a.actor)return fail('조작자 교대 필요');
+      if(t+EPS<chainFree)return fail('궁극기 연출 중');
       r.seq=a.seq??1;
       if(a.kind==='basic'&&r.seq!==(now(s.seqUntil??-1)?s.nextSeq:1))return fail('평타 선행 단수 필요');
       if(a.kind==='chain'&&now(s.seqUntil??-1)&&s.nextSeq!==1)return fail('진행 중인 평타 체인');
@@ -227,6 +229,7 @@ export function simulate(m,plan){
     const kind=a.kind,data=rankData(s.o,s.b,kind),key=s.o.key;
     const enh=kind==='battle'&&(key==='camille'&&now(pursuit)||key==='laevat'&&now(s.ult));
     const cost=kind==='battle'?(enh&&key==='camille'?0:data.costValue):0;
+    if(t+EPS<buttonsFree)return fail('공용 스킬 입력 대기 · '+buttonsFree.toFixed(2)+'초까지');
     if((s.cd[kind]??0)>t+EPS)return fail('쿨타임 · '+s.cd[kind].toFixed(2)+'초까지');
     if(kind==='combo'&&!now(s.window))return fail('연계 트리거 미발생·만료');
     if(kind==='ultimate'&&s.energy+EPS<s.cap)return fail('궁극기 에너지 부족 · '+(s.cap-s.energy).toFixed(1));
@@ -237,6 +240,8 @@ export function simulate(m,plan){
     if(kind!=='combo'&&!(enh&&key==='camille')&&now(linkUntil)&&linkCount){r.link=rule.damage.linkByStack[kind][linkCount-1];linkCount=0;linkUntil=-1;}
     const pot=s.b.potential,cdCut=(key==='camille'&&pot>=3||key==='tangtang'&&pot>=1||['aglina','ardelia'].includes(key)&&pot>=5)?2:0;
     s.cd[kind]=t+Math.max(0,kind==='combo'?(data.coolDown-cdCut)*(1-(s.stats.attrs[47]??0)):data.coolDown);
+    if(kind==='battle')buttonsFree=t+Math.min(r.duration,s.o.timingProfile.skillWindows.BS.other??r.duration);
+    if(kind==='ultimate'){buttonsFree=t+r.duration;chainFree=buttonsFree;}
     s.lock=t+r.duration;s.nextSeq=1;s.seqUntil=-1;
     r.variant=enh?'강화형':kind==='battle'?'기본형':'';
     entry(r,names[kind]+' 시전'+(cost?' · −'+cost+' SP':''));

@@ -6,10 +6,13 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
 const printTime=n=>Number(n).toFixed(2);
 const tone=o=>({Fire:'heat',Cryst:'cryo',Natural:'nature'}[o.charTypeId]??'nature');
-const pic=id=>'./frontend/assets/portraits/'+id+'.png';
+const pic=id=>packed?.portraits[id]??'./frontend/assets/portraits/'+id+'.png';
 const paths={users:'M3 20c0-4 3-6 7-6s7 2 7 6 M14 4c4-1 6 4 3 6 M17 14c3 0 5 2 5 5 M13.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',plus:'M12 5v14 M5 12h14',sliders:'M3 7h7m4 0h7M3 17h12m4 0h2M10 4v6m5 4v6',list:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',copy:'M8 8h12v13H8zM4 16H3V3h13v2'};
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[el.dataset.icon]}"/></svg>`);
+const embedded=document.getElementById('sim-data');
+const packed=embedded?JSON.parse(embedded.textContent):null;
 const model=await loadModel(async p=>{
+  if(packed)return packed.tables[p];
   const res=await fetch(new URL('../data/'+p+'.json',import.meta.url));
   if(!res.ok)throw Error(p+' · HTTP '+res.status);return res.json();
 }).catch(e=>{$('loading').innerHTML='데이터를 불러오지 못했습니다. '+esc(e.message)+' · <a href="./">다시 시도</a>';throw e;});

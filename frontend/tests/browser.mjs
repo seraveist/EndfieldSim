@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {readFile,writeFile,mkdtemp,rm,mkdir} from 'node:fs/promises';
 import {resolve,extname,sep,join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const root=fileURLToPath(new URL('../../',import.meta.url)), prefix='/EndfieldSim/';
@@ -15,8 +15,9 @@ const server=createServer(async(req,res)=>{
   if(!path.startsWith(prefix)||!file.startsWith(resolve(root)+sep)){res.writeHead(404).end();return;}
   try{const data=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]??'text/plain'}).end(data);}catch{res.writeHead(404).end();}
 });
-await new Promise((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
-const url='http://127.0.0.1:'+server.address().port+prefix;
+const offline=process.env.OFFLINE_PREVIEW;
+if(!offline)await new Promise((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
+const url=offline?pathToFileURL(resolve(offline)).href:'http://127.0.0.1:'+server.address().port+prefix;
 const profile=await mkdtemp(join(tmpdir(),'endfield-ui-'));
 const binary=process.env.CHROME_BIN??(process.platform==='win32'?'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe':'google-chrome');
 const chrome=spawn(binary,['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
@@ -86,6 +87,6 @@ try{
   await screenshot('cryo-mobile');await click('#scenario');assert.ok(await js("document.querySelector('dialog').getBoundingClientRect().width<=innerWidth"));
   assert.deepEqual(faults,[]);console.log('Passed project-path bootstrap, 8 portraits, fixed-time drag, numeric edit, add/remove, loadout persistence, A/B, cutoff, playback and mobile layout.');
 }finally{
-  chrome.kill();server.closeAllConnections();server.close();await delay(150);
+  chrome.kill();if(server.listening){server.closeAllConnections();server.close();}await delay(150);
   if(resolve(profile).startsWith(resolve(tmpdir())+sep+'endfield-ui-'))await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100}).catch(()=>{});
 }
