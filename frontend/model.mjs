@@ -29,6 +29,18 @@ export async function loadModel(read) {
   }));
   return model;
 }
+// Stage-time intervals are half-open. Touching intervals are one interruption.
+export function companionPauses(intervals=[]){
+  if(!Array.isArray(intervals)||intervals.some(pair=>!Array.isArray(pair)||pair.length!==2||
+    !pair.every(Number.isFinite)||pair[0]<0||pair[1]<=pair[0]))throw Error('Invalid companion pause interval');
+  const merged=[];
+  for(const [start,end] of [...intervals].sort((a,b)=>a[0]-b[0])){
+    const last=merged.at(-1);
+    if(last&&start<=last[1])last[1]=Math.max(last[1],end);
+    else merged.push([start,end]);
+  }
+  return merged;
+}
 // Each passive slot uses only its highest unlocked upgrade. Values come from the
 // pinned client's attached skill, attached buff, or skill blackboard override.
 export function combatTalents(m,b){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {loadModel,makePlan,combatTalents,sheet,weaponSlots,expectedDamage} from '../model.mjs';
+import {loadModel,makePlan,companionPauses,combatTalents,sheet,weaponSlots,expectedDamage} from '../model.mjs';
 import {simulate} from '../engine.mjs';
 const m=await loadModel(async path=>JSON.parse(await readFile(new URL('../../data/'+path+'.json',import.meta.url))));
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} ≠ ${b}`);
@@ -215,12 +215,12 @@ test('The next basic stage survives a legal own battle skill and expires after i
     assert.ok(run(.1).valid);assert.match(run(1).reason,/선행/);
   }
 });
-test('Ardelia uses the displayed total, rather than one pellet per attack sequence',()=>{
+test('Ardelia uses the projectile source stage and native scale for each pellet',()=>{
   const p=base(),a=p.members[3].id;p.driver=a;p.actions=[action('chain',0,a,'chain')];
-  const r=simulate(m,p).rows[0];
-  for(const [stage,total] of [[2,.72],[3,.95]]){
-    const hits=r.events.filter(e=>e.label==='일반 공격 '+stage+'단');
-    assert.ok(hits.length>1);near(hits.reduce((sum,e)=>sum+e.ratio,0),total);
+  const row=simulate(m,p).rows[0];
+  for(const [stage,count,ratio] of [[1,1,.54],[2,2,.36],[3,15,.06]]){
+    const hits=row.events.filter(e=>e.label==='일반 공격 '+stage+'단');
+    assert.equal(hits.length,count);for(const e of hits)near(e.ratio,ratio);
   }
 });
 test('Overlapping combos spare the latest caster and delay the previous caster’s pending impact',()=>{
@@ -291,7 +291,7 @@ test('An opening basic with no target contact advances the chain without hit eff
 
 test('Companion strikes yield to swaps and never change player resources, triggers or stagger',()=>{
   const p=base(),[driver,ally]=p.members.map(b=>b.id);
-  p.target='eny_0051_rodin';p.duration=14;
+  p.target='eny_0051_rodin';p.companionCadence='continuous';p.duration=14;
   p.actions=[action('engage',0,driver,'basic',1),action('swap',5,ally,'swap'),action('attack',5,ally,'basic',1)];
   const withAllies=simulate(m,p),without=simulate(m,{...p,companionBasics:false});
   const hits=withAllies.log.filter(e=>e.companion);
@@ -667,4 +667,76 @@ test('World time pauses waterspouts and the Corrosion resistance ramp through al
   assert.ok(spout.every(e=>e.time<2||e.time>=3.7667&&e.time<4.1||e.time>=6.8667-1e-5));
   const field=r.rows[2].events.filter(e=>e.damage);
   near(field[0].resistance,-3.6);near(field[2].resistance,-4.44);
+});
+
+
+test('A pilot can subscribe to a different party event without changing the emitter',()=>{
+  const p=base(),[l,c,w]=p.members.map(b=>b.id),op=m.ops[w];
+  const model={...m,ops:{...m.ops,[w]:{...op,actionProfile:{...op.actionProfile,
+    comboTriggers:[{event:'inflictionConsumed',element:'Heat',source:'controlled'}]}}}};
+  p.companionBasics=false;
+  p.actions=[action('apply',0,c,'battle'),action('absorb',0,l,'chain')];
+  const windows=simulate(model,p).log.filter(e=>e.recipient===w);
+  assert.deepEqual(windows.map(e=>[e.id,e.trigger]),[['absorb','inflictionConsumed']]);
+  const normal=simulate(m,p).log.filter(e=>e.recipient===w);
+  assert.deepEqual(normal.map(e=>e.trigger),['inflictionApplied']);
+});
+
+test('Multi-hit basics use the same component ratios on the driver and the companion',()=>{
+  for(const [id,preset,stage,expected] of [
+    ['chr_0033_camille','heat',3,Array(4).fill(.135)],
+    ['chr_0033_camille','heat',4,[.36,...Array(7).fill(.036)]],
+    ['chr_0027_tangtang','cryo',3,[...Array(5).fill(.09),...Array(4).fill(.05)]]
+  ]){
+    const p=base(preset),lead=p.driver;p.duration=18;
+    p.actions=[action('engage',0,lead,'basic',1)];
+    const automatic=simulate(m,p).log.filter(e=>e.actor===id&&e.label==='동료 일반 공격 '+stage+'단');
+    const first=automatic.filter(e=>e.id===automatic[0]?.id);
+    const own=simulate(m,{...p,driver:id,actions:[action('chain',0,id,'chain')]}).rows[0];
+    const controlled=own.events.filter(e=>e.label==='일반 공격 '+stage+'단');
+    for(const hits of [controlled,first]){
+      assert.equal(hits.length,expected.length);
+      hits.forEach((e,i)=>near(e.ratio,expected[i]));
+    }
+  }
+});
+
+test('Per-operator pauses merge, cut pending AI hits and resume without affecting manual actions',()=>{
+  assert.deepEqual(companionPauses([[3,4],[1,2],[2,3]]),[[1,4]]);
+  assert.throws(()=>companionPauses([[2,1]]));
+  const p=base(),[lead,cam,wolf]=p.members.map(b=>b.id);p.duration=16;
+  p.actions=[action('lead',0,lead,'basic',1),action('skill',3,cam,'battle')];
+  const full=simulate(m,p),early=full.log.filter(e=>e.companion&&e.actor===cam);
+  const start=early[1].time;
+  p.companionPauses={[cam]:[[start,4],[4,8]]};
+  const paused=simulate(m,p);
+  const hits=paused.log.filter(e=>e.companion&&e.actor===cam);
+  assert.equal(hits.filter(e=>e.time<start).length,1);
+  assert.ok(hits.every(e=>e.time<start||e.time>=8));
+  assert.match(hits.find(e=>e.time>=8).label,/1단/);
+  assert.deepEqual(paused.rows.map(r=>[r.valid,r.damage]),full.rows.map(r=>[r.valid,r.damage]));
+  assert.deepEqual(paused.log.filter(e=>e.companion&&e.actor===wolf).map(e=>e.time),
+    full.log.filter(e=>e.companion&&e.actor===wolf).map(e=>e.time));
+  const observed=simulate(m,p,{companionContacts:[{actor:cam,seq:1,component:'atk_scale_1',time:2.5}]});
+  assert.equal(observed.log.filter(e=>e.companion).length,1);
+});
+
+test('Reference cadence is reproducible from independent Rhodagn first contacts',async()=>{
+  const fixture=JSON.parse(await readFile(new URL('fixtures/rodin-companion-cadence.json',import.meta.url)));
+  assert.ok(!('940e62ec14d2' in fixture.sources)&&!('025a61635894' in fixture.sources));
+  for(const op of Object.values(m.ops)){
+    const samples=Object.values(fixture.sources).filter(s=>s.firstContactsMs[op.key]);
+    const profile=op.actionProfile.companionCadence?.[fixture.target];
+    if(samples.length<2){assert.equal(profile,undefined);continue;}
+    const opening=samples.map(s=>s.firstContactsMs[op.key][0]-s.firstDamageMs).sort((a,b)=>a-b);
+    let spans=0,gaps=0;
+    for(const sample of samples){
+      const times=sample.firstContactsMs[op.key];
+      assert.ok(times.length>=2&&times.every((t,i)=>i===0||t>times[i-1]));
+      spans+=times.at(-1)-times[0];gaps+=times.length-1;
+    }
+    const middle=Math.floor(opening.length/2);
+    const median=opening.length%2?opening[middle]:(opening[middle-1]+opening[middle])/2;
+    assert.deepEqual(profile,{openingMs:Math.round(median),cycleMs:Math.round(spans/gaps)});
+  }
 });

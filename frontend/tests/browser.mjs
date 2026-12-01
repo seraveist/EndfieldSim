@@ -66,6 +66,16 @@ try{
   await waitFor("Array.from(document.querySelectorAll('.op-art')).every(x=>x.complete && x.naturalWidth===120)");
   assert.match(await read('#status'),/정상/);assert.ok(Number((await read('#dps')).replaceAll(',',''))>0);
   await screenshot('heat-desktop');
+  await click('#scenario');
+  const pauseInput='input[name=pause-chr_0033_camille]';
+  await js("document.querySelector('#dialog details').open=true");
+  const setPause=async value=>js(`(()=>{const field=document.querySelector(${JSON.stringify(pauseInput)});field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await setPause('8-5');await click('#dialog form button[type=submit]');
+  assert.ok(await js("document.querySelector('#dialog').open && !document.querySelector('input[name=pause-chr_0033_camille]').validity.valid"));
+  await setPause('3-5, 0-3');await click('#dialog form button[type=submit]');
+  await call('Page.reload');await waitFor(ready);await click('#scenario');
+  assert.equal(await js("document.querySelector('input[name=pause-chr_0033_camille]').value"),'0-5');
+  await setPause('');await click('#dialog form button[type=submit]');
   await click('#baseline');assert.match(await read('#compare'),/\+0 DPS/);
   await click('.skill-block.kind-combo');await click('#plus');assert.match(await read('#inspector'),/피해/);
   const id=await js("document.querySelector('.skill-block.selected').dataset.id");

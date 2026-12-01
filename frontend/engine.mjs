@@ -1,4 +1,4 @@
-import {combatTalents,sheet,rankData,skillRow,elementKeys,elemAttr,expectedDamage,duration,clamp,names} from './model.mjs';
+import {companionPauses,combatTalents,sheet,rankData,skillRow,elementKeys,elemAttr,expectedDamage,duration,clamp,names} from './model.mjs';
 
 const EPS=1e-7;
 const roundTime=v=>Math.round(v*100000)/100000;
@@ -75,7 +75,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
   }
   const totals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
   const companionTotals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
-  let engaged=false;
+  let engaged=false,engagedAt;
   const rows=[],log=[],queue=[],warnings=new Set(),points=[],pendingReleases=new Map();
   let sp=clamp(plan.initialSp,0,300),returned=0,t=0,serial=0,driver=plan.driver;
   let buttonsFree=0,chainFree=0;
@@ -166,10 +166,25 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     entry(r,(refund?'SP 반환 +':'SP 회복 +')+Number(gain.toFixed(2)));
   }
   const gainEnergy=(s,n)=>{s.energy=clamp(s.energy+n*(1+s.energyEfficiency),0,s.cap);};
-  function open(key,r){
-    const s=byKey[key];if(!s||t+EPS<(s.cd.combo??0))return;
-    s.window=t+(rule.clocks.comboWindowRepresentativeSeconds??6);
-    entry(r,s.o.name.ko+' 연계 활성');
+  // Subscribe only the current party. Event facts are sampled at the mechanic
+  // that produced them, including pre-hit freeze and post-absorption infliction.
+  const comboListeners=new Map();
+  for(const member of Object.values(team)){
+    for(const {event,source,...conditions} of member.o.actionProfile.comboTriggers??[]){
+      if(!comboListeners.has(event))comboListeners.set(event,[]);
+      comboListeners.get(event).push({member,source,conditions:Object.entries(conditions)});
+    }
+  }
+  function combatEvent(event,r,facts={},actor=r.actor){
+    const deadline=t+(rule.clocks.comboWindowRepresentativeSeconds??6);
+    for(const {member,source,conditions} of comboListeners.get(event)??[]){
+      if(source==='self'&&actor!==member.o.id)continue;
+      if(source==='controlled'&&actor!==driver)continue;
+      if(!conditions.every(([key,value])=>facts[key]===value))continue;
+      if(t+EPS<(member.cd.combo??0)||member.window===deadline)continue;
+      member.window=deadline;
+      entry(r,member.o.name.ko+' 연계 활성',{trigger:event,recipient:member.o.id});
+    }
   }
   function setStack(n,r){
     const prior=stacks;stacks=clamp(stacks+n,0,4);
@@ -253,7 +268,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     r.damage+=value;totals[r.actor]+=value;
     if(r.companion)companionTotals[r.actor]+=value;
     if(!engaged&&plan.companionBasics!==false&&companionContacts==null){
-      engaged=true;
+      engaged=true;engagedAt=t;
       for(const ally of Object.values(team))restartCompanion(ally);
     }
     entry(r,label,{companion:!!r.companion,damage:value,ratio,element:elemName[el],attack,defense:plan.defense,resistance:resist,crit,critBonus:cdmg,bonus,mult,breakMultiplier,...diagnostics});
@@ -261,8 +276,8 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
   }
   const system=(r,v,name,el,noCrit=false)=>hit(r,v*(1+(team[r.actor].stats.attrs[87]??0)/100)*(team[r.actor].stats.attrs[49]??1),name,{element:el,noCrit,system:true});
   function reaction(name,secs,r,n=1){
-    states[name]={worldStart:clock.world,end:clock.status+secs,n};entry(r,name+' 부여');open('aglina',r);
-    if(name==='부식'||name==='연소')open('laevat',r);
+    states[name]={worldStart:clock.world,end:clock.status+secs,n};entry(r,name+' 부여');
+    combatEvent('reactionApplied',r,{reaction:name});
     const set=team[r.actor].gearSets.suit_fire_natr01;
     if(set&&name==='부식')apply(r,'corrosionNature',set.nature_dmg_up,set.duration2);
     if(name==='연소'){
@@ -280,32 +295,31 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       if(s.weaponKey==='sk_wpn_lance_0015')apply(r,'teamInflictHeat',s.weapon.fire_dmg_up,s.weapon.duration2);
       if(s.weaponKey==='sk_wpn_lance_0007')apply(r,'selfInflictDamage',s.weapon.dmg_up,s.weapon.duration);
     }
-    open('wolfgd',r);
+    combatEvent('inflictionApplied',r,{element:el});
     if(!now(infEnd)){inf=null;infN=0;}
-    if(inf===el){system(r,1.6,elemName[el]+' 폭발',el);infN=Math.min(4,infN+1);open('tangtang',r);}
+    if(inf===el){system(r,1.6,elemName[el]+' 폭발',el);infN=Math.min(4,infN+1);combatEvent('artsBurst',r,{element:el});}
     else if(inf){
       const old=inf,n=infN;inf=null;infN=0;infEnd=-1;
-      if(old==='Heat')open('camille',r);
-      if(el==='Cryo')open('tangtang',r);
+      combatEvent('inflictionConsumed',r,{element:old});
       system(r,stackRatio[n-1],'아츠 반응',el);
       reaction(reactions[el],({Heat:10,Cryo:frozenDuration(n),Nature:15,Electric:12})[el],r,n);return;
     }else{inf=el;infN=1;}
-    infEnd=clock.status+20;entry(r,elemName[el]+' 부착 '+infN+'스택');if(el==='Cryo')open('tangtang',r);
+    infEnd=clock.status+20;entry(r,elemName[el]+' 부착 '+infN+'스택');
   }
   function absorbHeat(r){
     if(now(infEnd)&&inf==='Heat'&&heart){
-      setStack(infN,r);inf=null;infN=0;infEnd=-1;open('camille',r);
+      setStack(infN,r);inf=null;infN=0;infEnd=-1;combatEvent('inflictionConsumed',r,{element:'Heat'});
     }
   }
   function finalStrike(r,spValue,wasFrozen=!!state('동결')){
     if(driver!==r.actor)return;
     absorbHeat(r);
-    if(!now(infEnd)&&!now(physicalUntil))open('ardelia',r);
-    if(wasFrozen)open('yvonne',r);
+    combatEvent('finalStrike',r,{inflictionAfter:now(infEnd)?inf:null,
+      vulnerableAfter:now(physicalUntil),frozenBefore:wasFrozen});
     if(crystal&&now(crystalEnd)){
       crystal--;const s=byKey.seraph;const d=rankData(s.o,s.b,'battle').bb;
       apply(r,'crystalArtsAmp',d.atk_up+(s.b.potential>=1?.05:0),d.buff_duration);supportApplied(s,r);
-      if(!crystal)open('seraph',r);
+      if(!crystal)combatEvent('crystalDepleted',r,{},s.o.id);
     }
     recover(r,spValue);
   }
@@ -335,16 +349,23 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       const total=enh?tp.enhancedChain.sequenceSeconds:tp.sequenceSeconds;
       times=[i===steps.length-1?(tp.finalStrikeHit??total-.12):total*(i+.75)/steps.length];
     }
-    const ratio=native.display_atk_scale??native.atk_scale_display??native.atk_scale??o.reference.skills[0].stats[i].values[b.ranks.basic-1];
-    return {native,start,times,hitRatio:o.key==='laevat'?native.atk_scale:ratio/times.length};
+    const groups=!enh&&profile.basicHitGroups?.[i+1];
+    const hits=times.flatMap((at,index)=>{
+      const group=groups?.[index];
+      const ratio=native[group?.key??'atk_scale'];
+      if(!Number.isFinite(ratio))throw Error('Missing basic damage component: '+o.id+' stage '+(i+1));
+      return Array.from({length:group?.count??1},(_,tick)=>({at:at+tick*(group?.interval??0),ratio}));
+    });
+    return {native,start,hits};
   }
   // Fixed target, in range. Use the midpoint of AIGlobalSetting.randomStopAttackTime (0–0.5s).
   // AI basics yield to commands, never reserve the player's buttons or trigger final-strike effects.
   function restartCompanion(s){
     const actor=s.o.id,token=s.companionToken=(s.companionToken??0)+1;
-    if(!engaged||actor===driver)return;
+    if(!engaged||actor===driver||s.companionPaused)return;
     const active=()=>token===s.companionToken&&actor!==driver;
     const idle=.25;
+    const cadence=plan.companionCadence==='continuous'?null:s.o.actionProfile.companionCadence?.[plan.target];
     function stage(i){
       if(!active())return;
       const profile=s.o.actionProfile,at=clock[actor];
@@ -353,12 +374,22 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       const quickFinal=now(s.quickFinalUntil);
       if(quickFinal){i=steps.length-1;s.quickFinalUntil=-1;}
       else if(i>=steps.length)i=0;
-      const {times,hitRatio,start}=basicStage(s,i,enhanced);
+      const {hits,start}=basicStage(s,i,enhanced);
+      if(i===0&&cadence){
+        const earliest=s.lastCompanionOpening==null?engagedAt+cadence.openingMs/1000:
+          s.lastCompanionOpening+cadence.cycleMs/1000;
+        // Enforce an observed contact-to-contact interval on the stage clock.
+        // An animation lock or a lost opportunity can delay the hit further.
+        const startAt=roundTime(earliest-(hits[0].at-start));
+        if(t+EPS<startAt){add(startAt,2,()=>stage(0));return;}
+      }
       const row={actor,kind:'basic',companion:true,id:'auto/'+actor+'/'+serial,damage:0,events:[]};
-      for(const pos of times)add(at+Math.max(0,pos-start),0,()=>{
-        if(active())hit(row,hitRatio*(enhanced&&s.b.potential>=5?1.2:1),'동료 일반 공격 '+(i+1)+'단',{damageBonus:quickFinal?s.talents[0].bb.dmg_up:0});
+      for(const hitInfo of hits)add(at+Math.max(0,hitInfo.at-start),0,()=>{
+        if(!active())return;
+        if(i===0&&hitInfo===hits[0])s.lastCompanionOpening=t;
+        hit(row,hitInfo.ratio*(enhanced&&s.b.potential>=5?1.2:1),'동료 일반 공격 '+(i+1)+'단',{damageBonus:quickFinal?s.talents[0].bb.dmg_up:0});
       },actor);
-      const occupied=Math.max(steps[i],times.at(-1)-start);
+      const occupied=Math.max(steps[i],hits.at(-1).at-start);
       add(at+occupied+idle,2,()=>stage((i+1)%steps.length),actor);
     }
     add(Math.max(clock[actor],s.lock)+idle,2,()=>stage(0),actor);
@@ -387,20 +418,20 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
         finisher(r,s,next);trackRelease(r,s);
       },r.actor);
       const stage=basicStage(s,i,enh);
-      const {times,hitRatio,native}=stage;
+      const {hits,native}=stage;
       if(!enh&&i===indices.at(-1)&&r.contact!==false){
-        r.recoveryHitAt=clock[r.actor]+Math.max(0,times.at(-1)-(single?startOf(i):0));
+        r.recoveryHitAt=clock[r.actor]+Math.max(0,hits.at(-1).at-(single?startOf(i):0));
       }
-      times.forEach((pos,j)=>next(Math.max(0,pos-(single?startOf(i):0)),()=>{
+      hits.forEach(({at:pos,ratio},j)=>next(Math.max(0,pos-(single?startOf(i):0)),()=>{
         // An opening swing can advance the animation without hitting the target.
         if(i>=replacedFrom||r.contact===false||r.interrupted)return;
-        const final=i===seqs-1&&(enh||tp.finalStrikeHit==null?j===times.length-1:Math.abs(pos-tp.finalStrikeHit)<.0002);
-        hit(r,hitRatio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{damageBonus:r.talentFinal?s.talents[0].bb.dmg_up:0,poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
+        const final=i===seqs-1&&(enh||tp.finalStrikeHit==null?j===hits.length-1:Math.abs(pos-tp.finalStrikeHit)<.0002);
+        hit(r,ratio*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단',{damageBonus:r.talentFinal?s.talents[0].bb.dmg_up:0,poise:final?(enh?tp.enhancedChain.finalStrikeStagger:native.poise):0});
         // A normal attack's recovery may overlap a change of control or the
         // attacker's battle skill once the last contact of the command landed.
-        if(!enh&&i===indices.at(-1)&&j===times.length-1)r.basicRecovery=true;
-        if(enh)r.canInterrupt=j<times.length-1;
-        if(enh&&i===2&&j===times.length-1)inflict('Heat',r);
+        if(!enh&&i===indices.at(-1)&&j===hits.length-1)r.basicRecovery=true;
+        if(enh)r.canInterrupt=j<hits.length-1;
+        if(enh&&i===2&&j===hits.length-1)inflict('Heat',r);
         if(final)finalStrike(r,enh?tp.enhancedChain.finalStrikeSp:o.pilot.finalStrikeSp);
       }));
     }
@@ -512,7 +543,8 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       if(k==='yvonne')next(.5+flight,()=>{
         let ratio=bb.atk_scale;
         if(now(infEnd)&&['Cryo','Nature'].includes(inf)){
-          const n=infN;inf=null;infN=0;infEnd=-1;
+          const n=infN,old=inf;inf=null;infN=0;infEnd=-1;
+          combatEvent('inflictionConsumed',r,{element:old});
           reaction('동결',frozenDuration(n),r,n);ratio+=bb.atk_scale2+bb.atk_scale_layer*n;
           if(s.talents[0]){s.quickFinalUntil=clock.status+15;entry(r,s.talents[0].name+' · 다음 평타는 강력한 일격');}
           gainEnergy(s,bb.usp_base+n*bb.usp_layer);
@@ -746,6 +778,20 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       const actor=team[a.actor];
       actor.current=row;trackRelease(row,actor);
       if(actor.o.id!==driver)restartCompanion(actor);
+    }
+  }
+  // A known loss of attack opportunity interrupts only autonomous basics.
+  // Recorded contacts are already landed hits; they supersede the scheduler.
+  if(plan.companionBasics!==false&&companionContacts==null){
+    for(const member of Object.values(team)){
+      for(const [start,end] of companionPauses(plan.companionPauses?.[member.o.id])){
+        for(const [at,paused] of [[start,true],[end,false]]){
+          if(at<plan.duration)add(at,-3,()=>{
+            member.companionPaused=paused;
+            restartCompanion(member);
+          });
+        }
+      }
     }
   }
   for(const a of plan.actions)if(a.time>=0&&a.time<plan.duration)add(a.time,1,()=>input(a));

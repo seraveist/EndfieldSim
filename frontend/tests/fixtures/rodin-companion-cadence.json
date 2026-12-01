@@ -1,0 +1,15 @@
+{
+  "target": "eny_0051_rodin",
+  "sources": {
+    "10483e42c54e": {"firstDamageMs": 4171, "firstContactsMs": {"camille": [16008, 19500], "ardelia": [7299, 12333, 16797]}},
+    "ede8ac43e896": {"firstDamageMs": 5826, "firstContactsMs": {"camille": [16521, 26025, 56629, 60650, 79746], "ardelia": [5826, 7685, 50972, 55344, 59957, 61501, 67284, 82320]}},
+    "4fcb5b61c19c": {"firstDamageMs": 6465, "firstContactsMs": {"wolfgd": [14240, 17749, 27205, 31488, 42356, 52204, 78963]}},
+    "e21ae53d1262": {"firstDamageMs": 5216, "firstContactsMs": {"wolfgd": [7046, 12309, 35929, 58449, 66580, 70866, 90447, 95694, 100185, 102909]}},
+    "cddbdb30db30": {"firstDamageMs": 6423, "firstContactsMs": {"seraph": [6528, 8751, 34288, 39520], "aglina": [6631, 8646, 17588, 21663, 26728, 35406, 39416]}},
+    "f1cfed09729b": {"firstDamageMs": 5431, "firstContactsMs": {"seraph": [6062, 9969, 23139, 28977, 55053, 61114, 64274, 69577], "tangtang": [10284, 30134, 56642, 62588, 69577]}},
+    "61b60869a76c": {"firstDamageMs": 5240, "firstContactsMs": {"seraph": [8415, 23285, 48289, 58308, 62112], "aglina": [5240, 7721, 23800, 50538]}},
+    "8ff67137a717": {"firstDamageMs": 4289, "firstContactsMs": {"seraph": [14365, 18755, 27275, 33787, 37082, 41046, 64894, 86619], "aglina": [4492, 8785, 19500, 27054, 41567, 47894, 52383, 65213, 74025, 82650, 84135]}},
+    "4fcc195aaaf6": {"firstDamageMs": 8743, "firstContactsMs": {"tangtang": [15538, 52788]}},
+    "69f6ae9f0a93": {"firstDamageMs": 14535, "firstContactsMs": {"tangtang": [23102, 60347, 78818]}}
+  }
+}

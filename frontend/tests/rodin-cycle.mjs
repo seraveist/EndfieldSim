@@ -94,22 +94,24 @@ const controlled={...m,targets:{...m.targets,[p.target]:{...m.targets[p.target],
 // A stable group of hits shares an unknown scale (ATK, defense and active buffs).
 // Each displayed integer permits one damage point of rounding. Intersect the
 // scale intervals within each group; never use the encounter total to choose ranks.
-function inferRank(kind,groups){
-  const skills=m.ops[driver].skills;
+function rankCandidates(owner,groups){
+  const skills=m.ops[owner].skills;
   const fits=rank=>groups.every(group=>{
     let lower=0,upper=Infinity;
     for(const [suffix,key,damage] of group){
-      const ratio=skillRow(skills[driver+'_'+suffix],rank).bb[key];
+      const ratio=skillRow(skills[owner+'_'+suffix],rank).bb[key];
       lower=Math.max(lower,(damage-1)/ratio);
       upper=Math.min(upper,(damage+1)/ratio);
     }
     return lower<=upper;
   });
-  const candidates=Array.from({length:12},(_,i)=>i+1).filter(fits);
-  assert.equal(candidates.length,1,kind+' rank candidates: '+candidates);
-  return candidates[0];
+  return Array.from({length:12},(_,i)=>i+1).filter(fits);
 }
-const ranks=Object.fromEntries(Object.entries(fixture.rankProbes).map(([kind,groups])=>[kind,inferRank(kind,groups)]));
+const ranks=Object.fromEntries(Object.entries(fixture.rankProbes).map(([kind,groups])=>{
+  const candidates=rankCandidates(driver,groups);
+  assert.equal(candidates.length,1,kind+' rank candidates: '+candidates);
+  return [kind,candidates[0]];
+}));
 const ids=Object.fromEntries(p.members.map(b=>[m.ops[b.id].key,b.id]));
 let openingStage=0;
 const fullCycle={...p,actions:fixture.replayedInputs.map(([time,operator,kind,seq],id)=>{
@@ -186,13 +188,16 @@ const totalCompanions=run=>Object.values(run.companionTotals).reduce((sum,v)=>su
 const describe=(mode,run)=>({mode,inputs:run.rows.length,accepted:run.rows.filter(r=>r.valid).length,
   hits:run.log.filter(e=>e.companion).length,companionDamage:Math.round(totalCompanions(run)),
   party:Math.round(run.total),dps:Math.round(run.dps),signedErrorPct:+((run.total/record.measuredDamage-1)*100).toFixed(2)});
-const modelOnly=simulate(controlled,all12);
+const modelOnly=simulate(controlled,{...all12,companionCadence:'continuous'});
+const continuous=simulate(controlled,{...corrected,companionCadence:'continuous'});
+const cadence=simulate(controlled,corrected);
 const observedContacts=simulate(controlled,corrected,{companionContacts:contacts});
 console.table([
   describe('same 53, no AI',simulate(controlled,{...all12,companionBasics:false})),
   describe('same 53, continuous AI',modelOnly),
   describe('same 53, observed AI contacts',simulate(controlled,all12,{companionContacts:contacts})),
-  describe('54, continuous AI',simulate(controlled,corrected)),
+  describe('54, continuous AI',continuous),
+  describe('54, independent AI cadence',cadence),
   describe('54, no AI',simulate(controlled,{...corrected,companionBasics:false})),
   describe('54, observed AI contacts',observedContacts)
 ]);
@@ -221,3 +226,24 @@ console.table([0,1,2,3].map(forge=>{
   const members=corrected.members.map(b=>b.id===driver?{...b,forge:b.gear.map(()=>forge)}:b);
   return describe('lead forge +'+forge,simulate(controlled,{...corrected,members},{companionContacts:contacts}));
 }));
+
+const {wolfgd,ardelia}=fixture.companionRankProbes;
+for(const sample of wolfgd)assert.deepEqual(rankCandidates(ids.wolfgd,[sample]),[10]);
+const sheepRanks=rankCandidates(ids.ardelia,ardelia);
+assert.deepEqual(sheepRanks,[3,9]);
+// Camille's rank and the team's weapon levels are unpublished. Report the
+// extrema of the compatible basic ranks, never choose a build by total damage.
+for(const [label,camRank,sheepRank] of [['lower',1,sheepRanks[0]],['upper',12,sheepRanks.at(-1)]]){
+  const levels={wolfgd:10,camille:camRank,ardelia:sheepRank};
+  const members=corrected.members.map(b=>({...b,ranks:{...b.ranks,basic:levels[m.ops[b.id].key]??b.ranks.basic}}));
+  const run=simulate(controlled,{...corrected,members},{companionContacts:contacts});
+  console.log('Companion rank sensitivity',label,levels,describe(label,run));
+}
+const byActor=(run,id)=>run.log.filter(e=>e.companion&&e.actor===id);
+console.table(Object.entries(fixture.observedCompanionDamage).map(([op,measured])=>{
+  const id=ids[op];
+  return {op,recordedHits:byActor(observedContacts,id).length,continuousHits:byActor(continuous,id).length,
+    estimatedHits:byActor(cadence,id).length,measured,computed:Math.round(observedContacts.companionTotals[id])};
+}));
+const errorInHits=run=>Math.abs(run.log.filter(e=>e.companion).length-contacts.length);
+assert.ok(errorInHits(cadence)<errorInHits(continuous));
