@@ -14,6 +14,8 @@
 
 단계별 개발 순서와 테스트 기준은 [기획 검토와 개발 순서](docs/project-plan.md)에 정리했습니다.
 
+[1차 전투 자료 점검](docs/first-release-audit.md)에서 피해식, 자원·상태 규칙, 열기·냉기 파티 운용 예시와 미확정 항목을 확인할 수 있습니다. 계산기에서 읽을 값은 [전투 규칙](data/combat/rules.json), [표적 수치](data/combat/targets.json), [파일럿 8인](data/combat/pilots.json)에 있습니다.
+
 ## 데이터 읽기
 
 첫 진입점은 [데이터 목록](data/manifest.json)과 [오퍼레이터별 수록 범위](data/coverage.json)입니다. 사전의 키는 클라이언트 ID입니다. 관리자 성별은 서로 다른 두 ID로 보관하며 공용 기술 소유자 ID는 각 레코드의 `skillAndActionOwners`에 명시합니다.
