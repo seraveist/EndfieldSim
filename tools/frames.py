@@ -4,6 +4,8 @@ from collections import defaultdict
 import json
 import re
 
+from effects import buff_ids
+
 
 def action_type(node):
     return node.get("$type", "").split("+")[0].split(".")[-1]
@@ -63,7 +65,10 @@ def read_actions(folder, owners):
                 events.append(mark)
         skill = {k: raw[k] for k in ("skillId", "durationFrame", "exclusiveFrame",
                  "aiExclusiveFrame", "useAIExclusiveFrame", "dontInterruptCombo",
-                 "castData", "blackboard") if k in raw}
+                 "castData", "blackboard", "buffs", "toggleBuffs", "cardAttributeModifier") if k in raw}
+        if groups.get("passiveEventActions"):
+            skill["passiveEventActions"] = groups["passiveEventActions"]
+        skill["referencedBuffIds"] = sorted(set(buff_ids(raw)))
         skill["events"] = sorted(events, key=lambda e: (e["startFrame"], e["segment"]))
         by_owner[match[0]][file.stem] = skill
     return by_owner

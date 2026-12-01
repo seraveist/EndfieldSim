@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
+from effects import buff_ids, collect_buffs, equipment_effects
 from frames import read_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ CharTypeTable CharProfessionTable WeaponBasicTable WeaponUpgradeTemplateTable
 WeaponBreakThroughTemplateTable WeaponTalentTemplateTable GemTagKeyToWeaponTable
 GemTable GemTagIdTable GemPresetTable GemEnhanceTable EquipTable EquipSuitTable
 SkillPatchTable ItemTable AttributeMetaTable AttributeShowConfigTable I18nTextTable_KR
-I18nTextTable_EN""".split()
+I18nTextTable_EN CharBreakStageTable BattleConst""".split()
 SHARED = "chr_9000_endmin"
 
 
@@ -160,8 +161,8 @@ def build(client, reference, out):
                          "timingCaveat": profile.get("uncertain") if profile else None,
                          "explicitReferenceHitLists": sorted((profile or {}).get("skillHits", {}))}
     write(out / "operators.json", operator_index)
-    write(out / "potential-and-talent-effects.json", loc.convert(
-        {k: v for k, v in effects.items() if owner_of(k) in owners}))
+    talent_effects = {k: v for k, v in effects.items() if owner_of(k) in owners}
+    write(out / "potential-and-talent-effects.json", loc.convert(talent_effects))
 
     weapons = table("WeaponBasicTable")
     tags = table("GemTagIdTable")
@@ -176,7 +177,18 @@ def build(client, reference, out):
     weapon_skills = set()
     for key, w in weapons.items():
         w["name"] = items.get(key, {}).get("name") or w.get("engName")
-        w["essenceTermIds"] = gems_by_weapon.get(key)
+        skill_terms = []
+        for skill_id in w["weaponSkillList"]:
+            rows = patches.get(skill_id, {}).get("SkillPatchDataBundle", [])
+            rank_terms = {tags.get(str(row.get("tagId"))) for row in rows}
+            skill_terms.append(rank_terms.pop() if len(rank_terms) == 1 else None)
+        by_skill = skill_terms if skill_terms and all(skill_terms) else None
+        by_combination = gems_by_weapon.get(key)
+        if by_combination and by_skill and by_combination != by_skill:
+            raise ValueError("Weapon and skill essence tags disagree: " + key)
+        w["essenceTermIds"] = by_combination or by_skill
+        w["essenceTermSource"] = ("GemTagKeyToWeaponTable" if by_combination else
+                                  "weaponSkillTags" if by_skill else None)
         weapon_skills.update(w["weaponSkillList"])
     write(out / "weapons.json", loc.convert(weapons))
     write(out / "weapon-skills.json", {key: ranks(patches[key], loc)
@@ -194,17 +206,32 @@ def build(client, reference, out):
     write(out / "gear.json", loc.convert(gear))
     write(out / "gear-sets.json", loc.convert(sets))
     write(out / "set-skills.json", {key: ranks(patches[key], loc) for key in sorted(set_skill_ids) if key in patches})
+    equipment_skill_ids = weapon_skills | set_skill_ids
+    equipment = equipment_effects(client / "Json/SkillData", equipment_skill_ids)
+    write(out / "equipment-effects.json", loc.convert(equipment))
+    roots = set(buff_ids(equipment)) | set(buff_ids(talent_effects))
+    for native in frames.values():
+        for action in native.values():
+            roots.update(action["referencedBuffIds"])
+    buff_index, buff_groups, missing_buffs = collect_buffs(client / "Json/BuffData", roots)
+    write(out / "buffs" / "index.json", buff_index)
+    for group, rows in buff_groups.items():
+        write(out / "buffs" / (group + ".json"), loc.convert(rows))
     write(out / "attributes.json", loc.convert({"definitions": table("AttributeMetaTable"),
           "display": table("AttributeShowConfigTable"), "elements": table("CharTypeTable"),
-          "professions": table("CharProfessionTable")}))
+          "professions": table("CharProfessionTable"), "battleConstants": table("BattleConst"),
+          "operatorBreakStages": table("CharBreakStageTable")}))
     write(out / "coverage.json", {"operators": coverage,
           "missingWeaponSkillPatches": sorted(weapon_skills - patches.keys()),
           "missingSetSkillPatches": sorted(set_skill_ids - patches.keys()),
-          "weaponsWithoutEssenceTerms": sorted(weapons.keys() - gems_by_weapon.keys())})
+          "weaponsWithoutEssenceTerms": sorted(k for k, w in weapons.items() if not w["essenceTermIds"]),
+          "missingEquipmentEffectFiles": sorted(equipment_skill_ids - equipment.keys()),
+          "unresolvedLiteralBuffIds": missing_buffs})
     counts = {"operatorForms": len(operators), "weapons": len(weapons), "gear": len(gear),
               "sets": len(sets), "essenceTerms": len(gem_terms), "weaponSkills": len(weapon_skills & patches.keys()),
               "clientOperatorSkillPatches": sum(map(len, native_skills.values())),
-              "clientActionFiles": sum(map(len, frames.values()))}
+              "clientActionFiles": sum(map(len, frames.values())), "clientEquipmentEffects": len(equipment),
+              "referencedBuffDefinitions": len(buff_index)}
     manifest = {**LOCK, "timingSource": timing["meta"], "counts": counts,
                 "sha256": {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                            for p in sorted(out.rglob("*.json"))}}
@@ -218,7 +245,8 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / "data")
     args = parser.parse_args()
     source = checkout("client", [f"/TableCfg/{name}.json" for name in TABLES] +
-                      ["/Json/SkillData/*chr_*.json"], args.cache.resolve())
+                      ["/Json/SkillData/*chr_*.json", "/Json/SkillData/*wpn*.json",
+                       "/Json/SkillData/*equipsuit*.json", "/Json/BuffData/*.json"], args.cache.resolve())
     reference = checkout("reference", ["/data/endfield/operators.json", "/data/endfield/basic_attacks.json"],
                          args.cache.resolve())
     args.out.parent.mkdir(parents=True, exist_ok=True)
