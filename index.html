@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#171a19"><meta name="description" content="명일방주 엔드필드 4인 파티의 행동을 배치하고 SP와 기대 피해를 비교하는 전투 시뮬레이터">
+<title>Endfield Sim · 전투 시뮬레이터</title>
+<link rel="icon" href="./frontend/assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="./frontend/style.css">
+</head>
+<body>
+<header class="mast"><div class="mast-inner"><a class="brand" href="./"><img src="./frontend/assets/mark.svg" width="34" height="34" alt=""><span>ENDFIELD <b>SIM</b></span></a><div class="mastnav"><span class="current">시뮬레이터</span><button id="method">계산 기준</button></div><a class="repo" href="https://github.com/seraveist/EndfieldSim" target="_blank" rel="noreferrer">GitHub ↗</a></div></header>
+<main><header class="page-head"><div><div class="kicker"><i></i> COMBAT WORKSPACE</div><h1>전투 시뮬레이터</h1><p>4인 편성의 스킬을 배치하고, 시간에 따른 SP와 기대 피해를 비교하세요.</p></div><div class="head-controls"><span class="version">GAME DATA <b>1.7</b></span><button id="scenario" class="button"><span data-icon="sliders"></span> 전투 조건</button></div></header>
+<div id="loading" role="status">전투 데이터를 불러오는 중…</div>
+<div id="workspace" hidden>
+<section class="party-section"><div class="section-row"><h2><span data-icon="users"></span> 파티 편성</h2><div class="presets" aria-label="편성 예제"><button data-preset="heat">열기 편성</button><button data-preset="cryo">냉기 편성</button></div></div><div id="party" class="party"></div></section>
+<div class="desk"><div class="left-col">
+<section class="panel timeline"><div class="panel-head"><div><div class="kicker"><i></i> ROTATION</div><h2>스킬 타임라인</h2></div><button id="add" class="button primary"><span data-icon="plus"></span> 액션 추가</button></div>
+<div class="timeline-tools"><div class="seg"><button id="play" aria-label="재생">▶</button><button id="rewind" aria-label="처음으로">↤</button></div><output id="clock">0.0 s</output><div class="spacer"></div><label>보기 <select id="zoom"><option value="all">전체</option><option value="30">30초</option><option value="15">15초</option></select></label></div>
+<div id="timeline-scroll" class="timeline-scroll" tabindex="0" aria-label="스킬 타임라인 가로 스크롤"><div id="track"></div></div>
+<div class="legend" id="legend"></div>
+<div class="chart"><div class="section-row"><h3><span class="sp-line"></span> 공용 SP</h3><span id="sp-value"></span></div><div id="chart"></div><div id="live-state" class="live-state"></div></div></section>
+<section class="panel inspect" id="inspector"></section>
+<section class="panel logs"><div class="section-row"><h2><span data-icon="list"></span> 전투 로그</h2><label>표시 <select id="log-filter"><option value="all">전체 이벤트</option><option value="damage">피해</option><option value="resource">자원·상태</option><option value="fail">실패</option></select></label></div><div id="log"></div></section></div>
+<aside><section class="summary"><div class="kicker"><i></i> SIMULATION RESULT</div><h2>시뮬레이션 결과</h2><div class="bigstat"><span>평균 기대 DPS</span><strong id="dps">—</strong></div><div id="metrics"></div><div class="contrib"><h3>오퍼레이터 피해 비중</h3><div id="contrib"></div></div><div id="compare"></div><button id="baseline" class="button darkbutton"><span data-icon="copy"></span> 현재 결과를 기준안으로 저장</button></section><section id="status" class="panel status"></section></aside></div>
+<footer><span>Endfield Sim · 비공식 팬 프로젝트</span><a href="./DATA-NOTICE.md">데이터 출처</a><a href="./frontend/assets/portraits/README.md">초상화 출처</a><button id="reset">현재 예제 초기화</button></footer>
+</div></main><dialog id="dialog"><div class="dialog-head"><h2 id="dialog-title"></h2><button id="close" class="iconbtn" aria-label="닫기">×</button></div><div id="dialog-body"></div></dialog>
+<div id="toast" aria-live="polite"></div>
+<script type="module" src="./frontend/app.mjs"></script>
+</body></html>

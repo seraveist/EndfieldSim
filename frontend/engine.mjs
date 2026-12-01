@@ -1,0 +1,256 @@
+import {sheet,rankData,skillRow,elementKeys,elemAttr,expectedDamage,duration,clamp,names} from './model.mjs';
+
+const EPS=1e-7;
+const roundTime=v=>Math.round(v*100000)/100000;
+const elemName={Heat:'열기',Nature:'자연',Cryo:'냉기',Physical:'물리',Electric:'전기'};
+const reactions={Heat:'연소',Cryo:'동결',Nature:'부식',Electric:'감전'};
+const stackRatio=[1.6,2.4,3.2,4];
+export function simulate(m,plan){
+  const team=Object.fromEntries(plan.members.map(b=>{
+    const o=m.ops[b.id],k=o.key;
+    const reduction=(b.potential>=4&&['laevat','tangtang','ardelia','wolfgd','camille','aglina'].includes(k))?.15:(k==='seraph'&&b.potential>=2?.1:0);
+    const cap=rankData(o,b,'ultimate').costValue*(1-reduction);
+    return [b.id,{o,b,stats:sheet(m,b),cap,energy:plan.charged?cap:0,lock:0,cd:{},window:-1,ult:-1}];
+  }));
+  const byKey=Object.fromEntries(Object.values(team).map(s=>[s.o.key,s]));
+  const totals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
+  const rows=[],log=[],queue=[],warnings=new Set(),points=[];
+  let sp=clamp(plan.initialSp,0,300),returned=0,t=0,serial=0,driver=plan.driver;
+  let stacks=0,wing=-1,flameIgnore=-1,linkUntil=-1,linkCount=0,heatStacks=0,heatUntil=-1;
+  let inf=null,infN=0,infEnd=-1,crystal=0,crystalEnd=-1,pools=[],pursuit=-1;
+  let vul=0,vulEnd=-1,artsAmp=0,ampEnd=-1,ampOwner='',elementAmp=0,elementAmpEnd=-1,comboCryoEnd=-1;
+  let fieldVul=0,fieldEnd=-1,hotEnd=-1,hotOwner='',serialBurn=0;
+  const states={},target=m.targets[plan.target],rule=m.rules;
+  const now=(end)=>t<end-EPS;
+  const add=(at,order,fn)=>{queue.push({at:roundTime(at),order,serial:serial++,fn});};
+  const entry=(r,label,extra={})=>{const e={time:t,actor:r.actor,id:r.id,label,...extra};log.push(e);r.events.push(e);return e;};
+  const sample=()=>points.push({time:t,sp,energy:Object.fromEntries(Object.entries(team).map(([id,s])=>[id,s.energy])),stacks,infEnd,inf:now(infEnd)?inf:null,infN:now(infEnd)?infN:0});
+  function recover(r,qty,refund=false){
+    if(qty<=0)return;
+    const gain=Math.min(300-sp,qty);sp+=gain;if(refund)returned+=gain;
+    entry(r,(refund?'SP 반환 +':'SP 회복 +')+Number(gain.toFixed(2)));
+  }
+  const gainEnergy=(s,n)=>{s.energy=clamp(s.energy+n*(1+(s.stats.attrs[44]??0)),0,s.cap);};
+  function open(key,r){
+    const s=byKey[key];if(!s||t+EPS<(s.cd.combo??0))return;
+    s.window=t+(rule.clocks.comboWindowRepresentativeSeconds??6);
+    entry(r,s.o.name.ko+' 연계 활성');
+  }
+  function setStack(n,r){
+    const prior=stacks;stacks=clamp(stacks+n,0,4);
+    if(prior<4&&stacks===4&&byKey.laevat?.b.nodes)flameIgnore=t+20;
+    if(prior!==stacks)entry(r,'녹아내린 불꽃 '+stacks+'스택');
+  }
+  const state=(key)=>states[key]&&now(states[key].end)?states[key]:null;
+  function hit(r,ratio,label,options={}){
+    if(!Number.isFinite(ratio)||ratio<=0)return;
+    const s=team[r.actor],a=s.stats.attrs,k=s.o.key,el=options.element??elementKeys[s.o.charTypeId],kind=options.kind??r.kind;
+    const cat={basic:17,chain:17,battle:32,combo:33,ultimate:28}[kind];
+    let bonus=(a[elemAttr[el]]??0)+(options.system?0:a[cat]??0);
+    if(el==='Heat'&&now(heatUntil))bonus+=heatStacks*(k==='camille'?.04:.01);
+    if(el==='Heat'&&now(hotEnd)&&r.actor===hotOwner)bonus+=.5;
+    if((kind==='chain'||kind==='basic')&&s.b.weapon==='wpn_sword_0006'&&now(s.weaponUlt??-1))bonus+=s.stats.slots.at(-1).row.bb.normal_atk_up??0;
+    const extraAmp=(now(ampEnd)&&r.actor===ampOwner&&el!=='Physical'?artsAmp:0)+(now(elementAmpEnd)&&['Cryo','Nature'].includes(el)?elementAmp:0);
+    const suscept=(now(vulEnd)?vul:0)+(el==='Heat'&&now(wing)?(byKey.camille?.wingVul??0):0)+(el!=='Physical'&&now(fieldEnd)?fieldVul:0);
+    const cor=state('부식'),shred=cor?Math.min(12,3.6+.84*Math.floor(t-cor.start)):0;
+    const resist=(target?.clientResistancePoints?.[el]??0)-shred-(k==='laevat'&&el==='Heat'&&now(flameIgnore)?(s.b.stage>=3?20:s.b.stage>=1?15:10):0);
+    const mult=(1+extraAmp)*(1+suscept)*(1+(options.system?0:r.link??0))*(el==='Cryo'&&now(comboCryoEnd)?1.1:1);
+    let crit=options.noCrit?0:(a[9]??.05)+(options.crit??0),cdmg=(a[10]??.5)+(options.critDmg??0);
+    const attack=s.stats.attack*(options.atkMult??1);
+    const value=expectedDamage(attack,ratio,plan.defense,resist,crit,cdmg,bonus)*mult;
+    r.damage+=value;totals[r.actor]+=value;
+    entry(r,label,{damage:value,ratio,element:elemName[el],attack,defense:plan.defense,resistance:resist,crit,critBonus:cdmg,bonus,mult});
+  }
+  const system=(r,v,name,el,noCrit=false)=>hit(r,v*(1+(team[r.actor].stats.attrs[87]??0)/100)*(team[r.actor].stats.attrs[49]??1),name,{element:el,noCrit,system:true});
+  function reaction(name,secs,r,n=1){
+    states[name]={start:t,end:t+secs,n};entry(r,name+' 부여');open('aglina',r);
+    if(name==='부식'||name==='연소')open('laevat',r);
+    if(name==='연소'){
+      const token=++serialBurn;
+      if(team[r.actor].stats.activeSets.some(s=>s.id==='suit_fire_natr01')){hotOwner=r.actor;hotEnd=t+10;}
+      for(let i=1;i<=secs;i++)add(t+i,0,()=>{if(token===serialBurn&&states['연소']?.end+EPS>=t)system(r,[.24,.36,.48,.60][n-1],'연소 지속 피해','Heat',true);});
+    }
+  }
+  function inflict(el,r){
+    open('wolfgd',r);
+    if(!now(infEnd)){inf=null;infN=0;}
+    if(inf===el){system(r,1.6,elemName[el]+' 폭발',el);infN=Math.min(4,infN+1);open('tangtang',r);}
+    else if(inf){
+      const old=inf,n=infN;inf=null;infN=0;infEnd=-1;
+      if(old==='Heat')open('camille',r);
+      if(el==='Cryo')open('tangtang',r);
+      system(r,stackRatio[n-1],'아츠 반응',el);
+      reaction(reactions[el],({Heat:10,Cryo:6,Nature:15,Electric:12})[el],r,n);return;
+    }else{inf=el;infN=1;}
+    infEnd=t+20;entry(r,elemName[el]+' 부착 '+infN+'스택');if(el==='Cryo')open('tangtang',r);
+  }
+  function finalStrike(r,spValue){
+    if(driver!==r.actor)return;
+    const activeInf=now(infEnd)&&inf;
+    if(!activeInf)open('ardelia',r);
+    if(state('동결'))open('yvonne',r);
+    if(activeInf==='Heat'&&byKey.laevat?.b.nodes){
+      setStack(infN,r);inf=null;infN=0;infEnd=-1;open('camille',r);
+    }
+    if(crystal&&now(crystalEnd)){
+      crystal--;const s=byKey.seraph;const d=rankData(s.o,s.b,'battle').bb;
+      artsAmp=d.atk_up+(s.b.potential>=1?.05:0);ampEnd=t+d.buff_duration;ampOwner=r.actor;
+      if(!crystal)open('seraph',r);
+    }
+    recover(r,spValue);
+  }
+  function basic(r,s,next){
+    const o=s.o,b=s.b,tp=o.timingProfile,enh=o.key==='laevat'&&now(s.ult);
+    const seqs=enh?tp.enhancedChain.sequences:o.chainIds.length;
+    const indices=r.kind==='basic'?[r.seq-1]:Array.from({length:seqs},(_,i)=>i);
+    const total=enh?tp.enhancedChain.sequenceSeconds:tp.sequenceSeconds;
+    const startOf=i=>i?((tp.chainHits?.[i-1]?.at(-1)??(total*i/seqs))+.035):0;
+    const len=r.kind==='chain'?total:Math.max(.12,(r.seq===seqs?total:startOf(r.seq))-startOf(r.seq-1));
+    r.duration=len;s.lock=t+len;
+    for(const i of indices){
+      const native=skillRow(o.skills[enh?o.id+'_ult_attack'+(i+1):o.chainIds[i]],enh?b.ranks.ultimate:b.ranks.basic).bb;
+      let times=enh?[(i+.75)*total/seqs]:tp.chainHits?.[i]?.slice();
+      if(!times?.length)times=[i===seqs-1?(tp.finalStrikeHit??total-.12):total*(i+.75)/seqs];
+      const ratio=native.display_atk_scale??native.atk_scale??o.reference.skills[0].stats[i].values[b.ranks.basic-1];
+      times.forEach((pos,j)=>next(Math.max(.01,pos-(r.kind==='basic'?startOf(i):0)),()=>{
+        hit(r,ratio/times.length*(enh&&b.potential>=5?1.2:1),i===seqs-1?'강력한 일격':'일반 공격 '+(i+1)+'단');
+        if(enh&&i===2&&j===times.length-1)inflict('Heat',r);
+        if(i===seqs-1&&j===times.length-1)finalStrike(r,enh?tp.enhancedChain.finalStrikeSp:o.pilot.finalStrikeSp);
+      }));
+    }
+    s.nextSeq=indices.at(-1)===seqs-1?1:indices.at(-1)+2;s.seqUntil=t+len+.8;
+  }
+  function skills(r,s,data,next,enh){
+    const k=s.o.key,p=s.b.potential,bb=data.bb,kind=r.kind,flight=plan.flight;
+    const impact=(dt,ratio,fn,label)=>next(dt,()=>{hit(r,ratio,label??names[kind]);fn?.();});
+    const onTeamEnergy=()=>{if(r.eligible){for(const a of Object.values(team))gainEnergy(a,.065*r.eligible);r.eligible=0;}};
+    const addImpact=(dt,ratio,fn,label)=>impact(dt,ratio,()=>{onTeamEnergy();fn?.();},label);
+    const applyLink=()=>{if(s.b.nodes){linkCount=Math.min(4,now(linkUntil)?linkCount+1:1);linkUntil=t+15;
+      if(s.b.stage>=2){heatStacks=Math.min(5,(now(heatUntil)?heatStacks:0)+2);heatUntil=t+40;}}};
+    if(kind==='battle'){
+      if(k==='camille'&&!enh)addImpact(.4+flight,bb.atk_scale,()=>{inflict('Heat',r);wing=t+bb.bat_duration+(p>=1?15:0);s.wingVul=bb.vulnerable_scale+(p>=1?.05:0);});
+      if(k==='camille'&&enh){
+        const vals=s.o.reference.skills[2].stats,rank=s.b.ranks.combo;
+        const read=label=>vals.find(x=>x.label===label)?.values[rank-1]??0;
+        next(.8,()=>{hit(r,read('Hunter Pursuit DMG Multiplier')*(p>=3?1.3:1),'사냥꾼의 추격',{kind:'combo'});recover(r,read('Hunter Pursuit SP Recovery')*(p>=3?1.15:1));applyLink();});pursuit=-1;
+      }
+      if(k==='wolfgd'){
+        [.23,.43,.63].forEach(dt=>addImpact(dt,bb.atk_scale));
+        next(23/30+flight,()=>{if(state('연소')||state('감전')){if(state('연소')){delete states['연소'];serialBurn++;}else delete states['감전'];hit(r,bb.atk_scale_plus,'반응 소모 추가탄');}
+          else{hit(r,bb.atk_scale_plus_fail,'부착 탄환');inflict('Heat',r);}});
+      }
+      if(k==='laevat'){
+        const empowered=stacks===4;if(empowered){stacks=0;r.variant='4스택 강화형';}
+        if(enh){
+          const v=skillRow(s.o.skills[s.o.id+'_normal_skill_during_ult'],s.b.ranks.battle).bb;
+          const vals=[v.atk_scale,v.atk_scale_2,v.atk_scale_3];
+          [.5,1.25].forEach((dt,i)=>addImpact(dt,vals[i],()=>inflict('Heat',r)));
+          if(empowered)addImpact(2.3,vals[2],()=>{reaction('연소',v.duration??5,r);gainEnergy(s,bb.extra_usp);});
+          return;
+        }
+        addImpact(.43,bb.atk_scale,()=>setStack(1,r));
+        for(let i=0;i<10;i++)impact(.66+i*.27,bb.atk_scale_2,null,'몰튼 코어');
+        if(empowered)addImpact(3.4667,bb.atk_scale_3*(p>=1?1.2:1),()=>{reaction('연소',bb.duration*(p>=3?1.5:1),r);gainEnergy(s,bb.extra_usp);if(p>=1)recover(r,20,true);});
+      }
+      if(k==='ardelia')addImpact(1.0667,bb.atk_scale,()=>{if(!state('부식'))return;delete states['부식'];vul=bb.rate_vul_base+(p>=1?.08:0);vulEnd=t+bb.duration_vul;
+        if(s.b.nodes&&s.b.stage>=2)impact(6.3,bb.atk_scale,null,'재능 추가 돌진');});
+      if(k==='seraph')next(.4,()=>{onTeamEnergy();crystal=2;crystalEnd=t+bb.duration;entry(r,'보조 결정 · 회복 2회');});
+      if(k==='yvonne')addImpact(.5+flight,bb.atk_scale,()=>{if(now(infEnd)&&['Cryo','Nature'].includes(inf)){
+        const n=infN;inf=null;infN=0;infEnd=-1;hit(r,bb.atk_scale2+bb.atk_scale_layer*n,'부착 소모 '+n+'스택');reaction('동결',6,r,n);gainEnergy(s,bb.usp_base+n*bb.usp_layer);
+      }if(p>=4)recover(r,10,true);});
+      if(k==='tangtang')addImpact(.9,bb.display_atk_scale1*(p>=3?1.1:1),()=>{
+        const n=pools.filter(end=>now(end)).length;pools=[];inflict('Cryo',r);recover(r,n*(bb.atb_return+(p>=1?5:0)),true);
+        if(n){fieldVul=(n>1?bb.rate_spellvulnerable_02:bb.rate_spellvulnerable)+(p>=3?.05:0);fieldEnd=t+bb.duration_spellvulnerable;}
+        for(let i=1;i<=6;i++)impact(i*.5,bb.display_atk_scale2*(1+n)*(p>=3?1.1:1)/6,null,'용오름');
+      });
+      if(k==='aglina')s.o.timingProfile.skillHits.BS.forEach((h,i)=>addImpact(h.at,i<4?bb.atk_scale_pull:bb.atk_scale_explosion,i===4?()=>inflict('Nature',r):null));
+    }
+    if(kind==='combo'){
+      let awarded=false;
+      const earned=()=>{if(!awarded){gainEnergy(s,bb.usp??bb.usp_1_display??10);awarded=true;}};
+      if(k==='camille'){
+        [bb.atk_scale_1_1,bb.atk_scale_1_2,bb.atk_scale_1_3].forEach((v,i)=>impact(s.o.timingProfile.skillHits.CS[i].at,v*(p>=3?1.3:1),()=>{earned();if(!i&&now(wing)){applyLink();impact(.4,rankData(s.o,s.b,'battle').bb.bat_atk_scale,null,'날개 지연 폭발');}}));
+        next(47/30,()=>recover(r,bb.atb*(p>=3?1.15:1)));
+      }
+      if(k==='wolfgd')impact(.65+flight,bb.atk_scale,()=>{earned();inflict('Heat',r);});
+      if(k==='laevat')impact(.85,bb.atk_scale,()=>{earned();setStack(1,r);});
+      if(k==='ardelia'){impact(.65+flight,bb.atk_scale,earned);impact(2.53+flight,bb.atk_scale_boom*(p>=5?1.2:1),()=>reaction('부식',bb.duration_corrupt+(p>=5?4:0),r));}
+      if(k==='seraph')impact(.55+flight,bb.atk_scale,()=>{earned();if(s.b.nodes&&(state('동결')||now(infEnd)&&inf==='Cryo'))comboCryoEnd=t+5;inflict('Cryo',r);});
+      if(k==='tangtang')impact(.8667,bb.atk_scale*(p>=1?1.2:1),()=>{earned();pools=pools.filter(end=>now(end)).slice(-1);pools.push(t+bb.duration_water);});
+      if(k==='yvonne'){
+        const n=bb.maxcnt+(p>=1?2:0);for(let i=0;i<n;i++)impact(.35+i*bb.interval,bb.atk_scale_tick,()=>{if(!awarded){earned();gainEnergy(s,bb.usp_extra+(p>=1?15:0));}},'에너지 방출');
+        impact(.35+n*bb.interval,bb.atk_scale_boom,()=>reaction('동결',6,r),'종료 폭발');
+      }
+      if(k==='aglina')impact(1.6,bb.atk_scale*(p>=5?1.3:1),()=>{earned();if(state('동결')){system(r,[2.4,3.6,4.8,6][state('동결').n-1],'쇄빙','Physical');delete states['동결'];}});
+    }
+    if(kind==='ultimate'){
+      const cut=s.o.timingProfile.skillWindows.ULT.seconds;
+      s.weaponUlt=t+20;
+      if(['laevat','yvonne'].includes(k)){driver=r.actor;s.ult=t+cut+bb.duration;}
+      if(k==='camille'){
+        const times=s.o.timingProfile.skillHits.ULT;const total=bb.display_atk_scale;
+        times.forEach((h,i)=>impact(h.at,[bb.atk_scale_1,bb.atk_scale_2,total-bb.atk_scale_1-bb.atk_scale_2][i],i===2?()=>{inflict('Heat',r);recover(r,bb.atb);pursuit=t+bb.duration;}:null));
+      }
+      if(k==='wolfgd'){s.o.timingProfile.skillHits.ULT.forEach((h,i)=>impact(h.at,bb.atk_scale,i===4?()=>reaction('연소',10,r):null));if(p>=5)s.cd.combo=t;}
+      if(k==='seraph')next(cut,()=>{elementAmp=(bb.atk_up+Math.min(bb.wisd_max,bb.wisd_up*s.stats.attrs[41]))*(p>=5?1.1:1);elementAmpEnd=t+bb.duration;entry(r,'냉기·자연 증폭');});
+      if(k==='aglina')impact(2,bb.atk_scale,()=>{inflict('Nature',r);fieldVul=bb.spell_vulnerable_rate;fieldEnd=t+bb.duration;});
+      if(k==='ardelia'){r.note='복제 양 전탄 명중 가정';for(let i=0;i<Math.floor((bb.duration+(p>=3?1:0))/bb.interval+.01);i++)impact(cut+i*bb.interval,bb.atk_scale);}
+      if(k==='tangtang'){for(let i=1;i<=8;i++)impact(cut+i*.5,bb.atk_scale_1*(p>=5?1.15:1));impact(cut+bb.display_duration,bb.atk_scale_2*(p>=5?1.15:1));}
+      if(k==='yvonne'){
+        const seq=s.o.timingProfile.ultimateBarrage;let f=seq.opens,step=0,n=0;
+        while(f<seq.opens+bb.duration*30){
+          const move=seq.moves[Math.min(step,seq.loop)];
+          move.hits.forEach((frame,i)=>{if(f+frame>=seq.opens+bb.duration*30)return;
+            const stacksNow=n;if(move.stacking[i])n=Math.min(seq.stackCap,n+1);
+            next((f+frame)/30,()=>hit(r,bb.atk_scale1,'궁극기 연사',{kind:'basic',crit:stacksNow*.03,critDmg:(stacksNow===10?.6:0)+(p>=5?.3:0),atkMult:p>=5?1.1:1}));
+          });f+=move.frames;step++;
+        }
+        const end=(seq.opens+bb.duration*30+seq.end.hit)/30;s.lock=t+end;r.duration=end;
+        next(end,()=>{hit(r,bb.atk_scale2,'강화 막타',{kind:'basic'});if(state('동결')){hit(r,bb.atk_scale_extra,'동결 추가타',{kind:'basic'});delete states['동결'];}});
+      }
+    }
+  }
+  function input(a){
+    const s=team[a.actor];if(!s)return;
+    const r={...a,valid:false,events:[],damage:0,duration:duration(s.o,a.kind),spBefore:sp,stacksBefore:stacks,energyBefore:s.energy};
+    rows.push(r);const fail=reason=>{r.reason=reason;entry(r,reason);};
+    if(a.kind==='swap'){if(t+EPS<(team[driver]?.lock??0))return fail('조작자 행동 중');driver=a.actor;r.valid=true;entry(r,'조작자 교대');return;}
+    if(s.lock>t+EPS)return fail('행동 중 · '+s.lock.toFixed(2)+'초까지');
+    const next=(dt,fn)=>add(t+dt,0,fn);
+    if(['chain','basic'].includes(a.kind)){
+      if(driver!==a.actor)return fail('조작자 교대 필요');
+      r.seq=a.seq??1;
+      if(a.kind==='basic'&&r.seq!==(now(s.seqUntil??-1)?s.nextSeq:1))return fail('평타 선행 단수 필요');
+      if(a.kind==='chain'&&now(s.seqUntil??-1)&&s.nextSeq!==1)return fail('진행 중인 평타 체인');
+      r.valid=true;entry(r,names[a.kind]+' 시작');basic(r,s,next);return;
+    }
+    const kind=a.kind,data=rankData(s.o,s.b,kind),key=s.o.key;
+    const enh=kind==='battle'&&(key==='camille'&&now(pursuit)||key==='laevat'&&now(s.ult));
+    const cost=kind==='battle'?(enh&&key==='camille'?0:data.costValue):0;
+    if((s.cd[kind]??0)>t+EPS)return fail('쿨타임 · '+s.cd[kind].toFixed(2)+'초까지');
+    if(kind==='combo'&&!now(s.window))return fail('연계 트리거 미발생·만료');
+    if(kind==='ultimate'&&s.energy+EPS<s.cap)return fail('궁극기 에너지 부족 · '+(s.cap-s.energy).toFixed(1));
+    if(sp+EPS<cost)return fail('SP 부족 · '+(cost-sp).toFixed(1));
+    r.valid=true;r.eligible=cost-Math.min(cost,returned);returned=Math.max(0,returned-cost);sp-=cost;
+    if(kind==='combo')s.window=-1;
+    if(kind==='ultimate')s.energy=0;
+    if(kind!=='combo'&&!(enh&&key==='camille')&&now(linkUntil)&&linkCount){r.link=rule.damage.linkByStack[kind][linkCount-1];linkCount=0;linkUntil=-1;}
+    const pot=s.b.potential,cdCut=(key==='camille'&&pot>=3||key==='tangtang'&&pot>=1||['aglina','ardelia'].includes(key)&&pot>=5)?2:0;
+    s.cd[kind]=t+Math.max(0,kind==='combo'?(data.coolDown-cdCut)*(1-(s.stats.attrs[47]??0)):data.coolDown);
+    s.lock=t+r.duration;s.nextSeq=1;s.seqUntil=-1;
+    r.variant=enh?'강화형':kind==='battle'?'기본형':'';
+    entry(r,names[kind]+' 시전'+(cost?' · −'+cost+' SP':''));
+    skills(r,s,data,next,enh);
+  }
+  for(const a of plan.actions)if(a.time>=0&&a.time<plan.duration)add(a.time,1,()=>input(a));
+  sample();
+  while(queue.length){
+    queue.sort((a,b)=>a.at-b.at||a.order-b.order||a.serial-b.serial);
+    const e=queue.shift();if(e.at>=plan.duration)break;
+    sp=Math.min(300,sp+(e.at-t)*rule.sp.regenPerWorldSecond);t=e.at;sample();e.fn();sample();
+  }
+  sp=Math.min(300,sp+(plan.duration-t)*rule.sp.regenPerWorldSecond);t=plan.duration;sample();
+  for(const s of Object.values(team))for(const msg of s.stats.warnings)warnings.add(s.o.name.ko+' · '+msg);
+  const total=Object.values(totals).reduce((a,b)=>a+b,0);
+  return {rows,log,points,totals,total,dps:total/plan.duration,sp,team,warnings:[...warnings]};
+}

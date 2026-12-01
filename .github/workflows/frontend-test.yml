@@ -1,0 +1,30 @@
+name: Test simulator
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'frontend/**', 'data/**', '.github/workflows/frontend-test.yml']
+  pull_request:
+    paths: ['index.html', 'frontend/**', 'data/**', '.github/workflows/frontend-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify combat scenarios
+        run: node --test frontend/tests/engine.test.mjs
+      - name: Verify the site under its Pages project path
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/previews
+        run: node frontend/tests/browser.mjs
+      - name: Save desktop and mobile previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-preview
+          path: ${{ runner.temp }}/previews/*.png
