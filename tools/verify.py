@@ -12,6 +12,74 @@ def check(condition, message):
         raise ValueError(message)
 
 
+def verify_combat(read, manifest):
+    rules, targets, pilots = (read("combat/" + name) for name in ("rules", "targets", "pilots"))
+    check(rules["gameVersion"] == manifest["gameVersion"], "Combat rules belong to a different release")
+    check(set(pilots) == {op for p in rules["parties"].values() for op in p["members"]}, "Pilot roster")
+    for preset in rules["parties"].values():
+        check(len(set(preset["members"])) == 4 and preset["driver"] in preset["members"], "Invalid pilot party")
+    check(manifest["counts"]["targetProfiles"] == len(targets), "Target count")
+    check({"Skill Points", "Ultimate Energy", "Damage calculation", "Arts Reaction", "Stagger"} <=
+          read("combat/mechanics-sources").keys(), "Missing mechanics evidence")
+    boss = targets["eny_0051_rodin"]
+    check(boss["staggerGauge"] == 280 and boss["finisherSp"] == 100 and
+          boss["clientResistancePoints"].get("Heat") == 0, "Reference target mismatch")
+    check(all(x == 100 for x in boss["referenceDefenseSamples"]), "Reference defense mismatch")
+    attrs = rules["damage"]["levelAttributes"]
+    for owner, record in pilots.items():
+        for row in read("operators/" + owner)["levels"]:
+            for attr, divisor in ((attrs["physicalStatus"], 392), (attrs["artsBurstReactionShatter"], 196)):
+                check(math.isclose(row["attributes"][attr], 1 + (row["level"] - 1) / divisor,
+                                   abs_tol=0.00001), owner + ": level coefficient")
+        check(set(record["unresolvedLiteralBuffIds"]) <= set(read("coverage")["unresolvedLiteralBuffIds"]),
+              owner + ": inconsistent unresolved references")
+    camille, wolf, laevat = "chr_0033_camille", "chr_0006_wolfgd", "chr_0016_laevat"
+    def events(owner, suffix):
+        return read("actions/" + owner)[owner + "_" + suffix]["events"]
+    for owner, frame, hit_suffix in ((camille, 12, "normal_skill_projhit"),
+                                     (wolf, 23, "normal_skill_projhit_FireSpellInfiction")):
+        check(any(e["type"] == "LaunchProjectile" and e["startFrame"] == frame
+                  and e["parameters"].get("projectileSkillId") == owner + "_" + hit_suffix
+                  for e in events(owner, "normal_skill")), owner + ": projectile callback")
+    check(any(e["type"] == "SpellInfliction" and e["parameters"].get("inflictionType") == 0
+              for e in events(camille, "normal_skill_abilityrange_first")), "Camille Heat event")
+    check(any(e["type"] == "CheckBuffStackNumAdvanced" and e["startFrame"] == 0 and
+              "buff_chr_0016_laevat_energy" in e["parameters"].get("buffSettings", {}).get("buffIdList", []) and
+              e["parameters"]["value"]["value"] == 4 for e in events(laevat, "normal_skill")),
+          "Missing four-stack cast check")
+    check(any(e["type"] == "ObtainCostAction" and e["startFrame"] == 47 and
+              e["parameters"]["costValue"].get("blackboardKey") == "atb" for e in events(camille, "combo_skill")),
+          "Camille SP frame anchor")
+    cases = rules["acceptance"]
+    def board(owner):
+        sid = pilots[owner]["skills"]["combo"]["id"]
+        sk = read("skills/" + owner)[sid]
+        row = {**sk["common"], **next(r for r in sk["ranks"] if r["level"] == rules["baseline"]["skillRank"])}
+        return {p["key"]: p["value"] for p in row["blackboard"]}
+    sample = cases["camilleNeutral"]
+    c = board(camille)
+    unit = sample["attack"] * 100 / (100 + sample["defense"])
+    hits = [unit * c[k] for k in ("atk_scale_1_1", "atk_scale_1_2", "atk_scale_1_3")]
+    check(all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(hits, sample["expectedPerHit"], strict=True))
+          and math.isclose(sum(hits), sample["total"], abs_tol=0.001), "Camille damage fixture")
+    sample = cases["yvonneNeutral"]
+    y = board("chr_0017_yvonne")
+    unit = sample["attack"] * 100 / (100 + sample["defense"])
+    check(y["maxcnt"] == sample["tickCount"] and math.isclose(unit * y["atk_scale_tick"], sample["tick"], abs_tol=0.001)
+          and math.isclose(unit * y["atk_scale_boom"], sample["explosion"], abs_tol=0.001)
+          and sample["tickCount"] * sample["tick"] + sample["explosion"] == sample["total"], "Yvonne damage fixture")
+    sample = cases["neutralCrit"]
+    plain = sample["attack"] * sample["ratio"] * 100 / (100 + sample["defense"])
+    critical = plain * (1 + sample["critBonus"])
+    check((plain, critical, plain + (critical - plain) * sample["critChance"]) ==
+          (sample["nonCrit"], sample["crit"], sample["expected"]), "Critical expectation")
+    sp, energy = cases["spWait"], cases["eligibleEnergy"]
+    check((sp["cost"] - sp["start"]) / rules["sp"]["regenPerWorldSecond"] == sp["secondsAtBaseRate"]
+          and sp["start"] + c["atb"] == sp["cost"] and math.isclose(energy["eligibleSp"] / 100 *
+          rules["ultimate"]["baselineEnergyPer100EligibleSp"] * (1 + energy["receiverEfficiencyBonus"]),
+          energy["expected"]), "Resource fixtures")
+
+
 def verify(folder):
     def read(name):
         return json.loads((folder / (name + ".json")).read_bytes())
@@ -99,6 +167,7 @@ def verify(folder):
           "Camille combo rank 9")
     for key in (yvonne, camille, "chr_0016_laevat"):
         check(read("actions/" + key) and read("skills/" + key), "Missing native combat data for " + key)
+    verify_combat(read, manifest)
     print("Verified", len(manifest["sha256"]), "files and localized roster, references, ranks and frames.")
 
 

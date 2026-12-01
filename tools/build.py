@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
+from combat_data import pilot_operators, target_profiles
 from effects import buff_ids, collect_buffs, equipment_effects
 from frames import read_actions
 
@@ -19,7 +20,7 @@ CharTypeTable CharProfessionTable WeaponBasicTable WeaponUpgradeTemplateTable
 WeaponBreakThroughTemplateTable WeaponTalentTemplateTable GemTagKeyToWeaponTable
 GemTable GemTagIdTable GemPresetTable GemEnhanceTable EquipTable EquipSuitTable
 SkillPatchTable ItemTable AttributeMetaTable AttributeShowConfigTable I18nTextTable_KR
-I18nTextTable_EN CharBreakStageTable BattleConst""".split()
+I18nTextTable_EN CharBreakStageTable BattleConst EnemyAttributeTemplateTable EnemyTable""".split()
 SHARED = "chr_9000_endmin"
 
 
@@ -227,7 +228,18 @@ def build(client, reference, out):
           "weaponsWithoutEssenceTerms": sorted(k for k, w in weapons.items() if not w["essenceTermIds"]),
           "missingEquipmentEffectFiles": sorted(equipment_skill_ids - equipment.keys()),
           "unresolvedLiteralBuffIds": missing_buffs})
-    counts = {"operatorForms": len(operators), "weapons": len(weapons), "gear": len(gear),
+    rules = load(ROOT / "tools/sources/first-release-rules.json")
+    if rules["gameVersion"] != LOCK["gameVersion"]:
+        raise ValueError("Review combat rules for the new client version")
+    targets = target_profiles(load(ref / "enemies.json"), table("EnemyTable"), table("EnemyAttributeTemplateTable"))
+    pilots = pilot_operators(rules, operator_index, native_skills, frames, talent_effects, weapons,
+                            equipment, buff_groups, timing_by_id)
+    write(out / "combat/rules.json", rules)
+    write(out / "combat/targets.json", targets)
+    write(out / "combat/pilots.json", pilots)
+    write(out / "combat/mechanics-sources.json", {name: page["source"] for name, page in
+          load(ref / "mechanics.json").items() if page.get("source")})
+    counts = {"targetProfiles": len(targets), "pilotOperators": len(pilots), "operatorForms": len(operators), "weapons": len(weapons), "gear": len(gear),
               "sets": len(sets), "essenceTerms": len(gem_terms), "weaponSkills": len(weapon_skills & patches.keys()),
               "clientOperatorSkillPatches": sum(map(len, native_skills.values())),
               "clientActionFiles": sum(map(len, frames.values())), "clientEquipmentEffects": len(equipment),
@@ -247,7 +259,8 @@ def main():
     source = checkout("client", [f"/TableCfg/{name}.json" for name in TABLES] +
                       ["/Json/SkillData/*chr_*.json", "/Json/SkillData/*wpn*.json",
                        "/Json/SkillData/*equipsuit*.json", "/Json/BuffData/*.json"], args.cache.resolve())
-    reference = checkout("reference", ["/data/endfield/operators.json", "/data/endfield/basic_attacks.json"],
+    reference = checkout("reference", ["/data/endfield/operators.json", "/data/endfield/basic_attacks.json",
+                         "/data/endfield/enemies.json", "/data/endfield/mechanics.json"],
                          args.cache.resolve())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as temp:

@@ -15,11 +15,13 @@ EVENT_TYPES = {
     "DamageAction", "LaunchProjectile", "SpawnAbilityEntity", "AllowNextSkillAction",
     "HitStopAction", "TimeDilationAction", "ObtainCostAction", "UltimateTimeAction",
     "CreateBuffAction", "SpellInfliction", "ComboCacheAction", "HideUIAction",
+    "CheckBuffStackNum", "CheckBuffStackNumAdvanced", "FinishBuffAction",
 }
 PARAMETERS = {
     "allowedSkillIdList", "abilityEntitySkillId", "abilityEntityId", "projectileId",
     "buffId", "duration", "affectType", "curveKey", "timeScale", "costType", "costValue",
-    "influenceSkillCdTime", "useTimeScaleForSkillCdTick", "assignPairs",
+    "influenceSkillCdTime", "useTimeScaleForSkillCdTick", "assignPairs", "projectileSkillId",
+    "inflictionType", "isExtra", "serverActionIndex", "buffIds",
 }
 
 
@@ -36,6 +38,14 @@ def markers(node, path=(), guarded=False):
     if kind in EVENT_TYPES:
         mark = {"type": kind, "path": "/".join(path), "conditionalOrNested": guarded,
                 "parameters": {k: v for k, v in node.items() if k in PARAMETERS}}
+        if kind in ("CheckBuffStackNum", "CheckBuffStackNumAdvanced"):
+            for key in ("buffSettings", "buffId", "value", "compareType", "buffStackNumType"):
+                if key in node:
+                    mark["parameters"][key] = node[key]
+        if kind == "CreateBuffAction":
+            mark["parameters"]["buffs"] = [
+                {k: v for k, v in buff.items() if k in ("buffId", "buffIdKey", "readIdFromBlackboard")}
+                for buff in (node.get("buffs") or [])]
         if kind == "DamageAction":
             mark["damageUnits"] = [
                 {k: v for k, v in unit.items() if k in
@@ -65,7 +75,8 @@ def read_actions(folder, owners):
                 events.append(mark)
         skill = {k: raw[k] for k in ("skillId", "durationFrame", "exclusiveFrame",
                  "aiExclusiveFrame", "useAIExclusiveFrame", "dontInterruptCombo",
-                 "castData", "blackboard", "buffs", "toggleBuffs", "cardAttributeModifier") if k in raw}
+                 "castData", "blackboard", "buffs", "toggleBuffs", "cardAttributeModifier",
+                 "skillSpecification", "skillTags") if k in raw}
         if groups.get("passiveEventActions"):
             skill["passiveEventActions"] = groups["passiveEventActions"]
         skill["referencedBuffIds"] = sorted(set(buff_ids(raw)))
