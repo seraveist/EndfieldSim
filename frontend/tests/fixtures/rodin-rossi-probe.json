@@ -1,0 +1,39 @@
+{
+  "source": "https://zmdlogs.com/battle/btl_upload_1bf0ea1a2c7d",
+  "export": "https://zmdlogs.com/api/v1/battles/btl_upload_1bf0ea1a2c7d/export",
+  "target": "eny_0051_rodin",
+  "durationMs": 28579,
+  "observedDamage": {
+    "chr_0003_endminf": 821358,
+    "chr_0028_wulfa": 1366222,
+    "chr_0033_camille": 89032,
+    "chr_0025_ardelia": 16290
+  },
+  "camille": {
+    "build": {
+      "id": "chr_0033_camille",
+      "level": 90,
+      "potential": 0,
+      "weapon": "wpn_lance_0007",
+      "weaponLevel": 90,
+      "weaponPotential": 0,
+      "ranks": {"basic": 7, "battle": 12, "combo": 10, "ultimate": 12},
+      "gear": ["item_equip_t4_suit_atb01_body_05", "item_equip_t4_suit_atb01_hand_03", "item_equip_t4_parts_wuling01_edc_03", "item_equip_t4_suit_atb01_edc_01"],
+      "forge": [{"1": 3, "2": 3, "3": 3}, {"1": 3, "2": 3, "3": 3}, {"1": 3, "2": 3}, {"1": 3, "2": 3, "3": 3}]
+    },
+    "weaponSkillRanks": {"wpn_attr_agi_high": 7, "wpn_sp_attr_usgs_high": 9, "sk_wpn_lance_0007": 4},
+    "castMs": 5902,
+    "hitMs": 7203,
+    "damage": 4335
+  },
+  "rossi": {
+    "id": "chr_0028_wulfa",
+    "basicRank": 9,
+    "basic1": [9394, 1927],
+    "basic2": [[9620, 1121], [9723, 1121]],
+    "basic3": [[9932, 1258], [10305, 1887]],
+    "comboCastMs": [13153, 15776],
+    "battleCastMs": 18202,
+    "ultimateCastMs": 23872
+  }
+}

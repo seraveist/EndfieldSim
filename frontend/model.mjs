@@ -14,20 +14,43 @@ export function skillRow(skill,rank){
   const data={...skill?.common,...row};
   return {...data, bb:Object.fromEntries((data.blackboard??[]).map(v=>[v.key,v.value]))};
 }
-export async function loadModel(read) {
+export async function loadModel(read,{includeRossiParty=true}={}) {
   const paths={attributes:'attributes',operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',talentEffects:'potential-and-talent-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
   const model=Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([k,p])=>[k,await read(p)])));
   model.ops={};
-  await Promise.all(Object.keys(model.pilots).map(async id=>{
+  const roster=Object.keys(includeRossiParty?actionProfiles:model.pilots);
+  await Promise.all(roster.map(async id=>{
     const [detail,skills]=await Promise.all([read('operators/'+id),read('skills/'+id)]);
     const groups=Object.values(detail.growth.skillGroupMap);
     const skillNames=Object.fromEntries(['basic','battle','ultimate','combo'].map((k,i)=>[k,ko(groups.find(g=>g.skillGroupType===i)?.name)]));
     const chainIds=groups.find(g=>g.skillGroupType===0).skillIdList.filter(k=>/_attack\d+$/.test(k));
+    let pilot=model.pilots[id];
+    if(!pilot){
+      const ids={battle:id+'_normal_skill',combo:id+(id.endsWith('wulfa')?'_combo_2_skill':'_combo_skill'),ultimate:id+'_ultimate_skill'};
+      pilot={skills:Object.fromEntries(Object.entries(ids).map(([kind,key])=>[kind,{id:key}])),finalStrikeSp:detail.timingProfile.finalStrikeSp};
+    }
+    if(id.endsWith('wulfa')){
+      // The timing export also contains a second A4 animation six seconds later.
+      detail.timingProfile={...detail.timingProfile,chainHits:detail.timingProfile.chainHits.map((h,i)=>i===3?h.slice(0,5):h),
+        skillWindows:{...detail.timingProfile.skillWindows,CS:{seconds:38/30,dilation:.633}}};
+    }
     const profile=actionProfiles[id],frames=detail.timingProfile.basicStepFrames;
     const actionProfile=frames?{...profile,basicSteps:frames.map(f=>f/30)}:profile;
-    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot:model.pilots[id],key:code(id),actionProfile};
+    model.ops[id]={...model.operators[id],id,...detail,skills,skillNames,chainIds,pilot,key:code(id),actionProfile};
   }));
   return model;
+}
+// Stage-time intervals are half-open. Touching intervals are one interruption.
+export function companionPauses(intervals=[]){
+  if(!Array.isArray(intervals)||intervals.some(pair=>!Array.isArray(pair)||pair.length!==2||
+    !pair.every(Number.isFinite)||pair[0]<0||pair[1]<=pair[0]))throw Error('Invalid companion pause interval');
+  const merged=[];
+  for(const [start,end] of [...intervals].sort((a,b)=>a[0]-b[0])){
+    const last=merged.at(-1);
+    if(last&&start<=last[1])last[1]=Math.max(last[1],end);
+    else merged.push([start,end]);
+  }
+  return merged;
 }
 // Each passive slot uses only its highest unlocked upgrade. Values come from the
 // pinned client's attached skill, attached buff, or skill blackboard override.
@@ -118,6 +141,7 @@ export function sheet(m,b){
   if(slots.some(s=>s.key.startsWith('sk_wpn')&&Object.keys(s.row.bb).length>1)&&!['wpn_sword_0006','wpn_lance_0015','wpn_lance_0007','wpn_funnel_0013','wpn_funnel_0005','wpn_pistol_0010','wpn_pistol_0011'].includes(b.weapon))warnings.push(ko(w.name)+' 조건부 무기 효과');
   const p=b.potential,k=o.key;
   if(k==='laevat'&&p>=2){add(41,5,20);add(17,5,.15);}
+  if(k==='wulfa'&&p>=2){add(40,5,20);add(9,5,.07);}
   if(k==='yvonne'&&p>=2){add(41,5,20);add(9,5,.07);}
   if(k==='camille'&&p>=2){add(40,5,20);add(41,5,20);}
   if(k==='wolfgd'&&p>=1){add(39,5,15);add(40,5,15);}
