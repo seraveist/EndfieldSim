@@ -4,9 +4,10 @@ import {gunzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {defaultBuild, expectedDamage, loadModel, sheet, skillRow, weaponSlots} from '../model.mjs';
 import {simulate} from '../engine.mjs';
+import {checkRossiCycle} from './rossi-cycle.mjs';
 
 const readData = async path => JSON.parse(await readFile(new URL('../../data/'+path+'.json', import.meta.url)));
-const model = await loadModel(readData);
+const model = await loadModel(readData,{includeRossiParty:true});
 const boss = 'eny_0051_rodin';
 const rossi = 'chr_0028_wulfa', tang = 'chr_0027_tangtang', gil = 'chr_0013_aglina';
 const zhuang = 'chr_0030_zhuangfy', antal = 'chr_0023_antal', arc = 'chr_0007_ikut', perlica = 'chr_0004_pelica';
@@ -48,7 +49,7 @@ async function record(id, hasExport) {
     assert.deepEqual(exported.roster.map(r => r.characterKey).sort(), roster);
   }
   console.log('\n',id, {durationMs:battle.durationMs, total:battle.totalDamage, hits:hits.length,
-    supportedDamage:sum(participants.filter(p => model.pilots[p.characterKey]).map(p => p.totalDamage)),
+    supportedDamage:sum(participants.filter(p => model.ops[p.characterKey]).map(p => p.totalDamage)),
     damage:Object.fromEntries(participants.map(p => [p.characterKey,p.totalDamage]))});
   return {hits, detail, exported, isRossi};
 }
@@ -61,7 +62,7 @@ function buildFor(row, weaponLevel=row.weapon.weaponLevel, m=model) {
     weapon:weapon.weaponTemplate, weaponLevel, weaponStage:4, weaponPotential:weapon.weaponRefine-1,
     gear:equips.map(e => e.itemId), forge:equips.map(e => Object.fromEntries(e.stats
       .filter(s => /^sub\d+$/.test(s.slot) && s.level!==null).map(s => [+s.slot.slice(3),s.level]))),
-    ranks:{basic:ranks[id+'_attack1'],battle:ranks[id+'_normal_skill'],ultimate:ranks[id+'_ultimate_skill'],combo:ranks[id+'_combo_skill']}};
+    ranks:{basic:ranks[id+'_attack1'],battle:ranks[id+'_normal_skill'],ultimate:ranks[id+'_ultimate_skill'],combo:ranks[id+'_combo_skill']??ranks[id+'_combo_2_skill']}};
   const levels=Object.fromEntries(weapon.skills.map(s => [s.skillKey,s.level]));
   const stages=m.growth.breakthrough[m.weapons[build.weapon].breakthroughTemplateId].list;
   const maxLevel=Math.max(...m.growth.attack[m.weapons[build.weapon].levelTemplateId].list.map(r=>r.weaponLv));
@@ -84,7 +85,7 @@ async function recordedSheet(row, weaponLevel) {
   // These foundation-only operators have no potential handling in sheet(). Apply flat core-stat nodes.
   for (const bundle of op.potential.potentialUnlockBundle.filter(p=>p.level<=row.characterPotential)) {
     for (const {attrModifier:a} of model.talentEffects[bundle.potentialEffectId].dataList) {
-      if (a.modifierType===5 && [39,40,41,42].includes(a.attrType)) level.attributes[a.attrType]+=a.attrValue;
+      if (id!==rossi && a.modifierType===5 && [39,40,41,42].includes(a.attrType)) level.attributes[a.attrType]+=a.attrValue;
     }
   }
   const local={...model,ops:{...model.ops,[id]:{...model.operators[id],...op,key:id.split('_').at(-1)}}};
@@ -373,6 +374,6 @@ async function supportingDamage(rec) {
 
 for (const [id,hasExport] of [['4fcc195aaaf6',true],['69f6ae9f0a93',true],['4c4bfaa5c238',true],['2ffc81be0404',false]]) {
   const rec=await record(id,hasExport);
-  if (rec.isRossi) {await rossiOpening(rec); await rossiUltimate(rec); tangUltimate(rec);}
+  if (rec.isRossi) {await rossiOpening(rec); await rossiUltimate(rec); tangUltimate(rec); checkRossiCycle(model,rec,buildFor);}
   else await zhuangBattle(rec);
 }

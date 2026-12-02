@@ -6,6 +6,20 @@
 // Basic hit groups expand each timing anchor into landed components on one
 // target.
 export const actionProfiles = {
+  chr_0004_pelica: {
+    comboTriggers: [{event:'finalStrike',source:'controlled'}],
+    basicSteps: [17/30,19/30,27/30,55/30],
+    basicExclusive: [16/30,23/30,30/30,44/30],
+    diveRecoveryFrames:21,finisherShares:[1]
+  },
+  chr_0028_wulfa: {
+    comboTriggers: [{event:'vulnerableAndInflicted'}],
+    basicSteps: [.3633,.5234,.6233,1.3333,1.7834],
+    basicExclusive: [16/30,21/30,26/30,41/30,1.7834],
+    basicShares: [1,.5,.5,.2,1],
+    diveRecoveryFrames:21,finisherShares:[.1,.1,.8],
+    thrustFrames:[63,65,66,69,71,74,75,77,78,80,83,84,87,88,90,92,94,96,97,99,102,103,106,108,111]
+  },
   chr_0006_wolfgd: {
     comboTriggers: [{event:'inflictionApplied'}],
     diveRecoveryFrames: 21,
