@@ -6,7 +6,7 @@
 
 [테스트 화면 사용법과 지원 범위](docs/test-frontend.md)에서 열기·냉기 예제, 편성 세팅, 타임라인 조작과 계산 가정을 확인할 수 있습니다. 저장소 루트의 `index.html`이 진입점이며 별도 빌드가 필요하지 않습니다. GitHub Pages 게시 시 `Deploy from a branch` → `main` → `/(root)`를 선택합니다.
 
-[전투 계산과 로댄 검증](docs/combat-validation.md)에 검증으로 반영한 규칙, 레바테인·이본의 재현 결과와 로시의 첫 대조를 정리했습니다.
+[전투 계산과 로댄 검증](docs/combat-validation.md)에 검증으로 반영한 규칙, 레바테인·이본의 재현 결과와 [로시·장방이 두 편성의 실전 기록 4건](docs/rodin-rossi-zhuang.md)을 정리했습니다.
 
 ## 초기 버전 기획
 
