@@ -7,7 +7,7 @@ import {simulate} from '../engine.mjs';
 import {checkRossiCycle} from './rossi-cycle.mjs';
 
 const readData = async path => JSON.parse(await readFile(new URL('../../data/'+path+'.json', import.meta.url)));
-const model = await loadModel(readData,{includeRossiParty:true});
+const model = await loadModel(readData);
 const boss = 'eny_0051_rodin';
 const rossi = 'chr_0028_wulfa', tang = 'chr_0027_tangtang', gil = 'chr_0013_aglina';
 const zhuang = 'chr_0030_zhuangfy', antal = 'chr_0023_antal', arc = 'chr_0007_ikut', perlica = 'chr_0004_pelica';

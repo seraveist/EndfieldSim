@@ -14,13 +14,11 @@ export function skillRow(skill,rank){
   const data={...skill?.common,...row};
   return {...data, bb:Object.fromEntries((data.blackboard??[]).map(v=>[v.key,v.value]))};
 }
-export async function loadModel(read,{includeRossiParty=false}={}) {
+export async function loadModel(read,{includeRossiParty=true}={}) {
   const paths={attributes:'attributes',operators:'operators',weapons:'weapons',gear:'gear',sets:'gear-sets',growth:'weapon-growth',weaponSkills:'weapon-skills',effects:'equipment-effects',talentEffects:'potential-and-talent-effects',setSkills:'set-skills',pilots:'combat/pilots',rules:'combat/rules',targets:'combat/targets'};
   const model=Object.fromEntries(await Promise.all(Object.entries(paths).map(async ([k,p])=>[k,await read(p)])));
   model.ops={};
-  // The expanded roster is available to cycle replays independently of the packaged UI presets.
-  const roster=Object.keys(model.pilots);
-  if(includeRossiParty)roster.push('chr_0028_wulfa','chr_0004_pelica');
+  const roster=Object.keys(includeRossiParty?actionProfiles:model.pilots);
   await Promise.all(roster.map(async id=>{
     const [detail,skills]=await Promise.all([read('operators/'+id),read('skills/'+id)]);
     const groups=Object.values(detail.growth.skillGroupMap);

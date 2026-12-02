@@ -1,12 +1,12 @@
 import {companionPauses,loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet,forgeLevel} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=10;
+const engineVersion=11;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
 const printTime=n=>Number(n).toFixed(2);
-const tone=o=>({Fire:'heat',Cryst:'cryo',Natural:'nature'}[o.charTypeId]??'nature');
+const tone=o=>({Fire:'heat',Cryst:'cryo',Natural:'nature',Pulse:'electric',Physical:'physical'}[o.charTypeId]??'nature');
 const pic=id=>packed?.portraits[id]??'./frontend/assets/portraits/'+id+'.png';
 const paths={users:'M3 20c0-4 3-6 7-6s7 2 7 6 M14 4c4-1 6 4 3 6 M17 14c3 0 5 2 5 5 M13.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',plus:'M12 5v14 M5 12h14',sliders:'M3 7h7m4 0h7M3 17h12m4 0h2M10 4v6m5 4v6',list:'M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1',copy:'M8 8h12v13H8zM4 16H3V3h13v2'};
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=`<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[el.dataset.icon]}"/></svg>`);
@@ -38,9 +38,20 @@ const sel=(label,name,entries,value,wide=false)=>`<label class="${wide?'wide':''
 const num=(label,name,v,min,max,step=1)=>`<label>${esc(label)}<input type="number" name="${name}" value="${v}" min="${min}" max="${max}" step="${step}" required></label>`;
 const check=(label,name,yes)=>`<label class="checkbox wide"><input type="checkbox" name="${name}" ${yes?'checked':''}>${esc(label)}</label>`;
 const opOptions=()=>plan.members.map(b=>[b.id,ko(model.ops[b.id].name)]);
-const labelOf=(a)=>a.executedKind==='finisher'?names.finisher:a.talentFinal?'강력한 일격 · '+a.variant:a.kind==='basic'?(a.seq===(a.seqCount??model.ops[a.actor].chainIds.length)?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단':names[a.kind];
+const rossiCombo=(actor,kind)=>model.ops[actor].key==='wulfa'&&kind==='combo';
+function labelOf(a){
+  if(a.executedKind==='finisher')return names.finisher;
+  if(a.talentFinal)return '강력한 일격 · '+a.variant;
+  if(a.kind==='basic')return (a.seq===(a.seqCount??model.ops[a.actor].chainIds.length)?'강력한 일격 · ':'일반 공격 ')+(a.seq??1)+'단';
+  if(rossiCombo(a.actor,a.kind))return a.seq===2?'연계 2단 · '+(a.perfect===false?'일반 입력':'정확한 입력'):'연계 1단';
+  return names[a.kind];
+}
 const skillName=(a)=>a.executedKind==='finisher'?names.finisher:a.kind==='basic'?labelOf(a):model.ops[a.actor].skillNames[a.kind]??labelOf(a);
 const opName=id=>ko(model.ops[id].name);
+function portrait(id,style=''){
+  if(!model.pilots[id])return '';
+  return `<img class="${style}" src="${pic(id)}" alt="">`;
+}
 function modal(title,html,submit){
   pause();$('dialog-title').textContent=title;$('dialog-body').innerHTML=html;
   if(!$('dialog').open)$('dialog').showModal();
@@ -98,15 +109,28 @@ function buildDialog(slot,working){
 }
 function actionDialog(item=null,slot=plan.driver,at=cursor){
   let actor=item?.actor??slot,kind=item?.kind??'battle';
-  const draw=(actor,kind,time,seq)=>{
+  const draw=(actor,kind,time,seq,perfect=true)=>{
     let body=sel('오퍼레이터','actor',opOptions(),actor)+sel('액션','kind',Object.entries(names).map(([k,v])=>[k,['battle','combo','ultimate'].includes(k)?v+' · '+model.ops[actor].skillNames[k]:v]),kind)+num('입력 시각 (초)','time',+time.toFixed(2),0,plan.duration-.01,.01);
     if(kind==='basic')body+=sel('평타 단수','seq',optionRange(1,oById(actor).chainIds.length).map(([i])=>[i,i===oById(actor).chainIds.length?i+'단 · 기본 형태 막타':i+'단']),seq??1);
+    if(rossiCombo(actor,kind)){
+      body+=sel('연계 단계','comboStage',[[1,'1단'],[2,'2단 · 정확한 입력'],[3,'2단 · 일반 입력']],seq===2?(perfect?2:3):1);
+    }
     modal(item?'액션 편집':'액션 추가',formShell(body,item?'변경 적용':'타임라인에 추가'),f=>{
       const a={id:item?.id??freshId(),actor:f.get('actor'),kind:f.get('kind'),time:+f.get('time')};
-      if(a.kind==='basic')a.seq=+f.get('seq');if(item)Object.assign(item,a);else plan.actions.push(a);selected=a.id;cursor=a.time;close();commit();
+      if(a.kind==='basic')a.seq=+f.get('seq');
+      if(rossiCombo(a.actor,a.kind)){
+        const stage=+f.get('comboStage');
+        a.seq=stage===1?1:2;
+        if(a.seq===2)a.perfect=stage===2;
+      }
+      if(item){
+        delete item.seq;delete item.perfect;
+        Object.assign(item,a);
+      }else plan.actions.push(a);
+      selected=a.id;cursor=a.time;close();commit();
     });
-    const form=$('dialog-body').querySelector('form');form.onchange=e=>{if(['kind','actor'].includes(e.target.name))draw(form.actor.value,form.kind.value,+form.time.value,+form.seq?.value||1);};
-  };draw(actor,kind,Math.min(item?.time??at,plan.duration-.01),item?.seq);
+    const form=$('dialog-body').querySelector('form');form.onchange=e=>{if(['kind','actor'].includes(e.target.name))draw(form.actor.value,form.kind.value,+form.time.value,1);};
+  };draw(actor,kind,Math.min(item?.time??at,plan.duration-.01),item?.seq,item?.perfect);
 }
 function scenarioDialog(){
   const targets=[['neutral','중립 훈련 표적'],...Object.entries(model.targets).map(([id,t])=>[id,id==='eny_0051_rodin'?'로댄':t.name])];
@@ -142,11 +166,11 @@ function scenarioDialog(){
   form.elements.target.onchange=()=>{form.elements.defense.value=model.targets[form.elements.target.value]?.referenceDefenseSamples?.[0]??100;};
 }
 function method(){
-  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>열기·냉기 8인, 수동 배치 행동과 파생타. 동료 평타는 첫 파티 명중부터 추정합니다. 로댄에서 실측 자료가 있는 대원은 평타 체인을 다시 시작하는 간격을 반영합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 평타를 끄거나 연속 공격으로 비교할 수 있고, 대원별로 평타를 쉬는 구간도 입력할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 전투 재능은 승진과 명중 시점의 상태를 확인합니다. 낙하 공격은 착지 시각에 배치합니다. 전원 최대 HP·고정 거리로 계산하므로 피격·회복·이동 속도는 DPS에 영향을 주지 않습니다. 보스 페이즈와 일부 무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 일부 상태의 지속시간·연소 틱은 근사값입니다. 치명타로 발동하는 예술의 폭군과 M. I. 경찰용은 128개 발동 경로에서 기대 피해를 계산합니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
+  modal('계산 기준',`<div class="method"><h3>단일 표적 · 기대 피해</h3><p>배치한 액션의 명중 시각에 스탯, 타격 배율, 치명 기댓값, DEF·속성 저항과 지원하는 버프를 적용합니다. 평균 DPS는 총 피해를 설정한 전투 시간으로 나눈 값입니다.</p><h3>시간과 자원</h3><p>초 단위 입력을 고정하고, 같은 시각에는 앞서 예약된 명중·회복을 다음 입력보다 먼저 처리합니다. SP는 최대 300이고 평상시 초당 8 회복합니다. 연계 감속 중 회복 속도가 줄고 궁극기 연출 중에는 멈춥니다. 비용과 개인 궁극기 에너지는 스킬별 데이터를 읽습니다.</p><h3>불균형과 처형</h3><p>적 표적은 명중할 때마다 불균형 수치가 감소합니다. 중간 노드를 지나 0에 도달하면 이후 타격에 1.3배가 적용됩니다. 불균형마다 조작자의 다음 평타 입력 한 번이 처형으로 바뀝니다. 처형을 직접 배치해 타이밍을 확인할 수도 있습니다. 중립 훈련 표적에는 게이지가 없습니다.</p><h3>현재 비교 범위</h3><ul><li>편성 가능한 대원 10명의 수동 행동과 파생타를 계산합니다. 동료 평타는 첫 파티 명중부터 추정합니다. 사거리 안에서 각 단의 행동 점유와 AI 대기 시간을 적용합니다. 스킬·교대가 평타를 중단하며 동료 막타에서 SP나 불균형을 얻지 않습니다. 전투 조건에서 동료 평타를 끄거나 연속 공격으로 비교할 수 있고, 대원별로 평타를 쉬는 구간도 입력할 수 있습니다.</li><li>연계 감속은 대표 속도, 궁극기 연출은 스킬별 시간으로 계산합니다. 전투 재능은 승진과 명중 시점의 상태를 확인합니다. 낙하 공격은 착지 시각에 배치합니다. 전원 최대 HP·고정 거리로 계산하므로 피격·회복·이동 속도는 DPS에 영향을 주지 않습니다. 보스 페이즈와 일부 무기·세트 효과는 후속 범위입니다.</li><li>부착 투사체와 일부 다단·지속 피해에는 대표 명중 시각을 사용합니다. 비행 지연은 전투 조건에서 조절할 수 있습니다. 일부 상태의 지속시간·연소 틱은 근사값입니다. 치명타로 발동하는 예술의 폭군과 M. I. 경찰용은 128개 발동 경로에서 기대 피해를 계산합니다.</li></ul><a href="https://github.com/seraveist/EndfieldSim/blob/main/docs/first-release-audit.md" target="_blank" rel="noreferrer">전투 자료 점검서 ↗</a></div>`);
 }
 function party(){
   $('party').innerHTML=plan.members.map((b,i)=>{
-    const o=model.ops[b.id];return `<button class="operator ${tone(o)}" data-slot="${i}" aria-label="${esc(opName(b.id))} 세팅"><img class="op-art" alt="" src="${pic(b.id)}"><span class="op-meta">SLOT 0${i+1} ${b.id===plan.driver?'<em>조작</em>':''}</span><b class="op-name">${esc(opName(b.id))}</b><span class="op-foot"><span class="el">◆ ${elements[o.charTypeId]}</span> Lv.${b.level} · P${b.potential}</span></button>`;
+    const o=model.ops[b.id];return `<button class="operator ${tone(o)}" data-slot="${i}" aria-label="${esc(opName(b.id))} 세팅">${portrait(b.id,'op-art')}<span class="op-meta">SLOT 0${i+1} ${b.id===plan.driver?'<em>조작</em>':''}</span><b class="op-name">${esc(opName(b.id))}</b><span class="op-foot"><span class="el">◆ ${elements[o.charTypeId]}</span> Lv.${b.level} · P${b.potential}</span></button>`;
   }).join('');$('party').querySelectorAll('button').forEach(el=>el.onclick=()=>buildDialog(+el.dataset.slot));
   document.querySelectorAll('[data-preset]').forEach(b=>{b.classList.toggle('active',b.dataset.preset===plan.preset);b.setAttribute('aria-pressed',String(b.dataset.preset===plan.preset));});
 }
@@ -160,10 +184,10 @@ function ruler(){
   region.innerHTML=`<div class="axis"><div class="axis-label">TIME / s</div><div class="rail ruler">${ticks.join('')}<i class="cursor-line"></i></div></div>`+plan.members.map(b=>{
     const blocks=result.rows.filter(r=>r.actor===b.id).map(r=>{
       const width=Math.min(Math.max(r.duration,.65),plan.duration-r.time)*100/plan.duration;
-      return `<button class="skill-block kind-${r.executedKind??r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+skillName(r)+' · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.executedKind??r.kind]:'!'}${r.kind==='basic'&&!r.executedKind?r.seq:''}</button>`;
+      return `<button class="skill-block kind-${r.executedKind??r.kind} ${!r.valid?'bad':''} ${r.id===selected?'selected':''}" style="left:${r.time/plan.duration*100}%;width:${width}%" data-id="${esc(r.id)}" aria-label="${esc(opName(b.id)+' '+labelOf(r)+' '+printTime(r.time)+'초'+(r.reason?' '+r.reason:''))}" title="${esc(printTime(r.time)+'s · '+skillName(r)+' · '+labelOf(r)+' · '+(r.reason??r.variant??'정상'))}">${r.valid?tags[r.executedKind??r.kind]:'!'}${r.kind==='basic'&&!r.executedKind?r.seq:rossiCombo(r.actor,r.kind)?r.seq??1:''}</button>`;
     }).join('');
-    const markers=result.log.filter(e=>e.actor===b.id&&/^(SP 회복|SP 반환|열기 부착|냉기 부착|자연 부착|동결 부여|부식 부여|연소 부여|녹아내린 불꽃|불균형 중간|불균형 발생|불균형 회복|처형 시작|방어 불능)/.test(e.label)).map(e=>`<button class="event-mark ${e.label.startsWith('SP')?'resource':'status-mark'}" data-source="${esc(e.id)}" data-time="${e.time}" style="left:${e.time/plan.duration*100}%" aria-label="${esc(printTime(e.time)+'초 '+e.label)}" title="${esc(printTime(e.time)+'s · '+e.label)}"></button>`).join('');
-    return `<div class="lane"><div class="lane-label"><img src="${pic(b.id)}" alt="">${esc(opName(b.id))}</div><div class="rail" data-actor="${b.id}">${blocks}${markers}<i class="cursor-line"></i></div></div>`;
+    const markers=result.log.filter(e=>e.actor===b.id&&/^(SP 회복|SP 반환|열기 부착|냉기 부착|자연 부착|전기 부착|감전 부여|표식 부여|동결 부여|부식 부여|연소 부여|녹아내린 불꽃|불균형 중간|불균형 발생|불균형 회복|처형 시작|방어 불능)/.test(e.label)).map(e=>`<button class="event-mark ${e.label.startsWith('SP')?'resource':'status-mark'}" data-source="${esc(e.id)}" data-time="${e.time}" style="left:${e.time/plan.duration*100}%" aria-label="${esc(printTime(e.time)+'초 '+e.label)}" title="${esc(printTime(e.time)+'s · '+e.label)}"></button>`).join('');
+    return `<div class="lane"><div class="lane-label">${portrait(b.id)}${esc(opName(b.id))}</div><div class="rail" data-actor="${b.id}">${blocks}${markers}<i class="cursor-line"></i></div></div>`;
   }).join('');
   region.querySelectorAll('.skill-block').forEach(el=>{
     el.onclick=e=>{e.stopPropagation();select(el.dataset.id);};

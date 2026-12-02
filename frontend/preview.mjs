@@ -7,7 +7,7 @@ const root=new URL('../',import.meta.url), text=p=>readFile(new URL(p,root),'utf
 export async function buildPreview(output){
   const tables={},portraits={};
   const model=await loadModel(async p=>(tables[p]=JSON.parse(await text('data/'+p+'.json'))));
-  for(const id of Object.keys(model.ops)){
+  for(const id of Object.keys(model.pilots)){
     const b=await readFile(new URL('frontend/assets/portraits/'+id+'.png',root));
     portraits[id]='data:image/png;base64,'+b.toString('base64');
   }

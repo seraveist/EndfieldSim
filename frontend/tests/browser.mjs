@@ -111,6 +111,21 @@ try{
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});await delay(150);
   assert.ok(await js('document.documentElement.scrollWidth<=window.innerWidth+1'));
   await screenshot('cryo-mobile');await click('#scenario');assert.ok(await js("document.querySelector('dialog').getBoundingClientRect().width<=innerWidth"));
+  await click('#close');
+  const rossi='chr_0028_wulfa',perlica='chr_0004_pelica';
+  for(const [slot,actor] of [[0,rossi],[2,perlica]]){
+    await click('[data-slot="'+slot+'"]');await selectBuild('id',actor);
+    await click('#dialog form button[type=submit]');
+  }
+  await click('#add');await selectBuild('actor',rossi);await selectBuild('kind','combo');
+  await selectBuild('comboStage','3');await click('#dialog form button[type=submit]');
+  assert.match(await read('#inspector'),/연계 2단 · 일반 입력/);
+  await call('Page.reload');await waitFor(ready);
+  assert.match(await read('#party'),/로시/);assert.match(await read('#party'),/펠리카/);
+  await click('[aria-label*="로시 연계 2단"]');await click('#edit');
+  assert.equal(await js("document.querySelector('[name=comboStage]').value"),'3');
+  await selectBuild('comboStage','1');await click('#dialog form button[type=submit]');
+  assert.match(await read('#inspector'),/연계 1단/);
   assert.deepEqual(faults,[]);console.log('Passed project-path bootstrap, 8 portraits, fixed-time drag, numeric edit, add/remove, loadout persistence, A/B, cutoff, playback and mobile layout.');
 }finally{
   chrome.kill();if(server.listening){server.closeAllConnections();server.close();}await delay(150);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {loadModel,makePlan,companionPauses,combatTalents,sheet,weaponSlots,expectedDamage} from '../model.mjs';
+import {loadModel,defaultBuild,makePlan,companionPauses,combatTalents,sheet,weaponSlots,expectedDamage} from '../model.mjs';
 import {simulate} from '../engine.mjs';
 const m=await loadModel(async path=>JSON.parse(await readFile(new URL('../../data/'+path+'.json',import.meta.url))));
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} ≠ ${b}`);
@@ -731,4 +731,23 @@ test('Companion attacks iterate the same theoretical cadence on Rhodagn and a ne
   assert.ok(neutral.filter(([,label])=>label.endsWith('1단')).length>2);
   assert.deepEqual(cadence(rodin),neutral);
   assert.deepEqual(cadence({...rodin,companionCadence:'reference'}),neutral);
+});
+
+test('Editable Rossi party chains Vulnerability, infliction, Final Strike and Electrification',()=>{
+  const [rossi,perlica,gilberta,tang]=['chr_0028_wulfa','chr_0004_pelica','chr_0013_aglina','chr_0027_tangtang'];
+  const plan={...base(),driver:rossi,initialSp:300,companionBasics:false,
+    members:[rossi,perlica,gilberta,tang].map(id=>defaultBuild(m,id)),
+    actions:[action('electric',0,perlica,'battle'),action('physical',1.8,rossi,'battle'),
+      action('first',4.8,rossi,'combo',1),action('second',6.8,rossi,'combo',2),
+      action('final',10,rossi,'chain'),action('shock',16.8,perlica,'combo')]};
+  const replay=simulate(m,plan);
+  assert.ok(replay.rows.every(r=>r.valid));
+  assert.deepEqual(replay.log.filter(e=>e.trigger).map(e=>[e.recipient,e.trigger]),
+    [[rossi,'vulnerableAndInflicted'],[perlica,'finalStrike'],[gilberta,'reactionApplied']]);
+  assert.ok(replay.rows[3].events.some(e=>e.label==='방어 불능 3스택'));
+  assert.ok(replay.rows[3].events.some(e=>e.label==='연계 2단'&&e.damage>0));
+  plan.actions[3].perfect=false;
+  assert.ok(simulate(m,plan).rows[3].events.some(e=>e.label==='방어 불능 2스택'));
+  plan.actions.splice(2,1);
+  assert.match(simulate(m,plan).rows[2].reason,/2단/);
 });
