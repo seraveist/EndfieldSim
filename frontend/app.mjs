@@ -1,7 +1,7 @@
 import {companionPauses,loadModel,makePlan,defaultBuild,limits,rankCaps,names,tags,ko,elements,clamp,weaponSlots,sheet,forgeLevel} from './model.mjs';
 import {simulate} from './engine.mjs';
 
-const engineVersion=9;
+const engineVersion=10;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nfmt=n=>Math.round(n).toLocaleString('ko-KR');
@@ -110,7 +110,7 @@ function actionDialog(item=null,slot=plan.driver,at=cursor){
 }
 function scenarioDialog(){
   const targets=[['neutral','중립 훈련 표적'],...Object.entries(model.targets).map(([id,t])=>[id,id==='eny_0051_rodin'?'로댄':t.name])];
-  const body=sel('표적','target',targets,plan.target,true)+num('표적 방어력','defense',plan.defense,0,9999)+num('전투 시간 (초)','duration',plan.duration,5,300)+num('시작 공용 SP','initialSp',plan.initialSp,0,300)+num('대표 비행 지연 (초)','flight',plan.flight,0,3,.01)+sel('시작 조작자','driver',opOptions(),plan.driver)+check('동료 자동 평타 추정 포함','companionBasics',plan.companionBasics!==false)+sel('동료 평타 간격','companionCadence',[['reference','실측 간격 우선'],['continuous','사거리 내 연속 공격']],plan.companionCadence??'reference')+check('전원 궁극기 완충으로 시작','charged',plan.charged)+'<p class="hint">종료 시각 이후 액션은 보존됩니다. 계산에는 종료 직전까지 명중한 타격만 들어갑니다.</p>';
+  const body=sel('표적','target',targets,plan.target,true)+num('표적 방어력','defense',plan.defense,0,9999)+num('전투 시간 (초)','duration',plan.duration,5,300)+num('시작 공용 SP','initialSp',plan.initialSp,0,300)+num('대표 비행 지연 (초)','flight',plan.flight,0,3,.01)+sel('시작 조작자','driver',opOptions(),plan.driver)+check('동료 자동 평타 포함','companionBasics',plan.companionBasics!==false)+check('전원 궁극기 완충으로 시작','charged',plan.charged)+'<p class="hint">종료 시각 이후 액션은 보존됩니다. 계산에는 종료 직전까지 명중한 타격만 들어갑니다.</p>';
   const pauseInputs=opOptions().map(([id,name])=>{
     const value=(plan.companionPauses?.[id]??[]).map(pair=>pair.join('-')).join(', ');
     return `<label>${esc(name)}<input name="pause-${id}" value="${esc(value)}" placeholder="예: 5-8, 20-24.5"></label>`;
@@ -133,7 +133,7 @@ function scenarioDialog(){
         field.reportValidity();return;
       }
     }
-    plan.companionPauses=pauses;plan.companionCadence=f.get('companionCadence');
+    plan.companionPauses=pauses;
     for(const k of ['duration','defense','initialSp','flight'])plan[k]=+f.get(k);
     plan.companionBasics=f.has('companionBasics');plan.driver=f.get('driver');plan.target=f.get('target');plan.charged=f.has('charged');cursor=Math.min(cursor,plan.duration);close();commit();
   });
@@ -232,7 +232,7 @@ function summary(){
 }
 function conditions(p=plan){
   const pauses=p.companionBasics===false?[]:Object.entries(p.companionPauses??{}).filter(([,ranges])=>ranges.length).sort(([a],[b])=>a.localeCompare(b));
-  return JSON.stringify([p.target,p.defense,p.duration,p.initialSp,p.flight,p.charged,p.companionBasics!==false,p.companionBasics!==false&&p.target==='eny_0051_rodin'?(p.companionCadence??'reference'):null,pauses]);
+  return JSON.stringify([p.target,p.defense,p.duration,p.initialSp,p.flight,p.charged,p.companionBasics!==false,pauses]);
 }
 function logs(){
   const mode=$('log-filter').value,invalid=new Set(result.rows.filter(r=>!r.valid).map(r=>r.id));

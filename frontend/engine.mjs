@@ -75,7 +75,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
   }
   const totals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
   const companionTotals=Object.fromEntries(Object.keys(team).map(id=>[id,0]));
-  let engaged=false,engagedAt;
+  let engaged=false;
   const rows=[],log=[],queue=[],warnings=new Set(),points=[],pendingReleases=new Map();
   let sp=clamp(plan.initialSp,0,300),returned=0,t=0,serial=0,driver=plan.driver;
   let buttonsFree=0,chainFree=0;
@@ -268,7 +268,7 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     r.damage+=value;totals[r.actor]+=value;
     if(r.companion)companionTotals[r.actor]+=value;
     if(!engaged&&plan.companionBasics!==false&&companionContacts==null){
-      engaged=true;engagedAt=t;
+      engaged=true;
       for(const ally of Object.values(team))restartCompanion(ally);
     }
     entry(r,label,{companion:!!r.companion,damage:value,ratio,element:elemName[el],attack,defense:plan.defense,resistance:resist,crit,critBonus:cdmg,bonus,mult,breakMultiplier,...diagnostics});
@@ -365,7 +365,6 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
     if(!engaged||actor===driver||s.companionPaused)return;
     const active=()=>token===s.companionToken&&actor!==driver;
     const idle=.25;
-    const cadence=plan.companionCadence==='continuous'?null:s.o.actionProfile.companionCadence?.[plan.target];
     function stage(i){
       if(!active())return;
       const profile=s.o.actionProfile,at=clock[actor];
@@ -375,18 +374,9 @@ export function simulate(m,plan,{initialMeltingFlame=0,companionContacts,diagnos
       if(quickFinal){i=steps.length-1;s.quickFinalUntil=-1;}
       else if(i>=steps.length)i=0;
       const {hits,start}=basicStage(s,i,enhanced);
-      if(i===0&&cadence){
-        const earliest=s.lastCompanionOpening==null?engagedAt+cadence.openingMs/1000:
-          s.lastCompanionOpening+cadence.cycleMs/1000;
-        // Enforce an observed contact-to-contact interval on the stage clock.
-        // An animation lock or a lost opportunity can delay the hit further.
-        const startAt=roundTime(earliest-(hits[0].at-start));
-        if(t+EPS<startAt){add(startAt,2,()=>stage(0));return;}
-      }
       const row={actor,kind:'basic',companion:true,id:'auto/'+actor+'/'+serial,damage:0,events:[]};
       for(const hitInfo of hits)add(at+Math.max(0,hitInfo.at-start),0,()=>{
         if(!active())return;
-        if(i===0&&hitInfo===hits[0])s.lastCompanionOpening=t;
         hit(row,hitInfo.ratio*(enhanced&&s.b.potential>=5?1.2:1),'동료 일반 공격 '+(i+1)+'단',{damageBonus:quickFinal?s.talents[0].bb.dmg_up:0});
       },actor);
       const occupied=Math.max(steps[i],hits.at(-1).at-start);

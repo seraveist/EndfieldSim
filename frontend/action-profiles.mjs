@@ -4,11 +4,9 @@
 // Enhanced steps use the 97-frame period in the reference timing profile.
 // Finisher shares come from BreakingAttackCalculation, including repeated hits.
 // Basic hit groups expand each timing anchor into landed components on one
-// target. Rhodagn opening / cycle estimates use independent first-contact
-// observations in tests/fixtures/rodin-companion-cadence.json.
+// target.
 export const actionProfiles = {
   chr_0006_wolfgd: {
-    companionCadence: {eny_0051_rodin:{openingMs:4803, cycleMs:10706}},
     comboTriggers: [{event:'inflictionApplied'}],
     diveRecoveryFrames: 21,
     basicSteps: [0.83333,0.8,1.1,1.76667],
@@ -16,7 +14,6 @@ export const actionProfiles = {
     finisherShares: [1]
   },
   chr_0011_seraph: {
-    companionCadence: {eny_0051_rodin:{openingMs:1903, cycleMs:10593}},
     comboTriggers: [{event:'crystalDepleted', source:'self'}],
     diveRecoveryFrames: 13,
     basicSteps: [0.46667,0.6,0.5,0.73333,1.13333],
@@ -24,7 +21,6 @@ export const actionProfiles = {
     finisherShares: [1]
   },
   chr_0013_aglina: {
-    companionCadence: {eny_0051_rodin:{openingMs:203, cycleMs:8301}},
     comboTriggers: [{event:'reactionApplied'}],
     diveRecoveryFrames: 21,
     basicSteps: [0.63333,0.76667,0.8,1.36667],
@@ -48,7 +44,6 @@ export const actionProfiles = {
     finisherShares: [0.1,0.9]
   },
   chr_0025_ardelia: {
-    companionCadence: {eny_0051_rodin:{openingMs:1564, cycleMs:9555}},
     comboTriggers: [{event:'finalStrike', source:'controlled', inflictionAfter:null, vulnerableAfter:false}],
     diveRecoveryFrames: 23,
     basicSteps: [0.4,0.7,1.53333,1.7],
@@ -57,7 +52,6 @@ export const actionProfiles = {
     finisherHits: [0.6,0.7,0.81,0.92,1.03,1.14,1.25,1.36,1.47,1.58,1.69,1.9]
   },
   chr_0027_tangtang: {
-    companionCadence: {eny_0051_rodin:{openingMs:6795, cycleMs:21751}},
     basicHitGroups: {
       2: [{key:'atk_scale_1'}, {key:'atk_scale_2'}],
       3: [{key:'atk_scale_1', count:5, interval:2/30}, {key:'atk_scale_2', count:2}, {key:'atk_scale_2', count:2}],
@@ -70,7 +64,6 @@ export const actionProfiles = {
     finisherShares: [0.3,0.7]
   },
   chr_0033_camille: {
-    companionCadence: {eny_0051_rodin:{openingMs:11266, cycleMs:13343}},
     basicHitGroups: {
       1: [{key:'atk_scale_1'}, {key:'atk_scale_2'}],
       2: [{key:'atk_scale_1'}, {key:'atk_scale_2'}],

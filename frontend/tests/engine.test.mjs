@@ -291,7 +291,7 @@ test('An opening basic with no target contact advances the chain without hit eff
 
 test('Companion strikes yield to swaps and never change player resources, triggers or stagger',()=>{
   const p=base(),[driver,ally]=p.members.map(b=>b.id);
-  p.target='eny_0051_rodin';p.companionCadence='continuous';p.duration=14;
+  p.target='eny_0051_rodin';p.duration=14;
   p.actions=[action('engage',0,driver,'basic',1),action('swap',5,ally,'swap'),action('attack',5,ally,'basic',1)];
   const withAllies=simulate(m,p),without=simulate(m,{...p,companionBasics:false});
   const hits=withAllies.log.filter(e=>e.companion);
@@ -721,22 +721,14 @@ test('Per-operator pauses merge, cut pending AI hits and resume without affectin
   assert.equal(observed.log.filter(e=>e.companion).length,1);
 });
 
-test('Reference cadence is reproducible from independent Rhodagn first contacts',async()=>{
-  const fixture=JSON.parse(await readFile(new URL('fixtures/rodin-companion-cadence.json',import.meta.url)));
-  assert.ok(!('940e62ec14d2' in fixture.sources)&&!('025a61635894' in fixture.sources));
-  for(const op of Object.values(m.ops)){
-    const samples=Object.values(fixture.sources).filter(s=>s.firstContactsMs[op.key]);
-    const profile=op.actionProfile.companionCadence?.[fixture.target];
-    if(samples.length<2){assert.equal(profile,undefined);continue;}
-    const opening=samples.map(s=>s.firstContactsMs[op.key][0]-s.firstDamageMs).sort((a,b)=>a-b);
-    let spans=0,gaps=0;
-    for(const sample of samples){
-      const times=sample.firstContactsMs[op.key];
-      assert.ok(times.length>=2&&times.every((t,i)=>i===0||t>times[i-1]));
-      spans+=times.at(-1)-times[0];gaps+=times.length-1;
-    }
-    const middle=Math.floor(opening.length/2);
-    const median=opening.length%2?opening[middle]:(opening[middle-1]+opening[middle])/2;
-    assert.deepEqual(profile,{openingMs:Math.round(median),cycleMs:Math.round(spans/gaps)});
-  }
+test('Companion attacks iterate the same theoretical cadence on Rhodagn and a neutral target',()=>{
+  const p=base(), cam=p.members[1].id;
+  p.duration=20;
+  p.actions=[action('engage',0,p.driver,'basic',1)];
+  const cadence=plan=>simulate(m,plan).log.filter(e=>e.companion&&e.actor===cam).map(e=>[e.time,e.label]);
+  const neutral=cadence(p);
+  const rodin={...p,target:'eny_0051_rodin'};
+  assert.ok(neutral.filter(([,label])=>label.endsWith('1단')).length>2);
+  assert.deepEqual(cadence(rodin),neutral);
+  assert.deepEqual(cadence({...rodin,companionCadence:'reference'}),neutral);
 });

@@ -188,16 +188,14 @@ const totalCompanions=run=>Object.values(run.companionTotals).reduce((sum,v)=>su
 const describe=(mode,run)=>({mode,inputs:run.rows.length,accepted:run.rows.filter(r=>r.valid).length,
   hits:run.log.filter(e=>e.companion).length,companionDamage:Math.round(totalCompanions(run)),
   party:Math.round(run.total),dps:Math.round(run.dps),signedErrorPct:+((run.total/record.measuredDamage-1)*100).toFixed(2)});
-const modelOnly=simulate(controlled,{...all12,companionCadence:'continuous'});
-const continuous=simulate(controlled,{...corrected,companionCadence:'continuous'});
-const cadence=simulate(controlled,corrected);
+const modelOnly=simulate(controlled,all12);
+const continuous=simulate(controlled,corrected);
 const observedContacts=simulate(controlled,corrected,{companionContacts:contacts});
 console.table([
   describe('same 53, no AI',simulate(controlled,{...all12,companionBasics:false})),
   describe('same 53, continuous AI',modelOnly),
   describe('same 53, observed AI contacts',simulate(controlled,all12,{companionContacts:contacts})),
   describe('54, continuous AI',continuous),
-  describe('54, independent AI cadence',cadence),
   describe('54, no AI',simulate(controlled,{...corrected,companionBasics:false})),
   describe('54, observed AI contacts',observedContacts)
 ]);
@@ -243,7 +241,5 @@ const byActor=(run,id)=>run.log.filter(e=>e.companion&&e.actor===id);
 console.table(Object.entries(fixture.observedCompanionDamage).map(([op,measured])=>{
   const id=ids[op];
   return {op,recordedHits:byActor(observedContacts,id).length,continuousHits:byActor(continuous,id).length,
-    estimatedHits:byActor(cadence,id).length,measured,computed:Math.round(observedContacts.companionTotals[id])};
+    measured,computed:Math.round(observedContacts.companionTotals[id])};
 }));
-const errorInHits=run=>Math.abs(run.log.filter(e=>e.companion).length-contacts.length);
-assert.ok(errorInHits(cadence)<errorInHits(continuous));

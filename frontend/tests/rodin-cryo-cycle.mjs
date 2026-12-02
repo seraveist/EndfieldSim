@@ -268,18 +268,13 @@ const food=fixture.inferredPrecombatFood;
 const replay={...plan,actions:burst,members:plan.members.map(b=>food.operators.includes(model.ops[b.id].key)?
   {...b,precombatFood:food.item}:b)};
 const withFood=simulate(model,replay,{companionContacts:contacts,diagnoseHits:true});
-const automaticAfter=simulate(model,replay);
-const continuousAfter=simulate(model,{...replay,companionCadence:'continuous'});
+const continuousAfter=simulate(model,replay);
 console.table([summarize('23 inputs: continuous',continuousAfter,measured),
-  summarize('23 inputs: independent AI cadence',automaticAfter,measured),
   summarize('23 inputs: recorded contacts',withFood,measured)]);
 console.table(replay.members.map(({id})=>({
   op:model.ops[id].key,recordedHits:contacts.filter(c=>c.actor===id).length,
-  continuousHits:continuousAfter.log.filter(e=>e.actor===id&&e.companion).length,
-  estimatedHits:automaticAfter.log.filter(e=>e.actor===id&&e.companion).length
+  continuousHits:continuousAfter.log.filter(e=>e.actor===id&&e.companion).length
 })));
-const errorInAllyCount=run=>Math.abs(run.log.filter(e=>e.companion).length-contacts.length);
-assert.ok(errorInAllyCount(automaticAfter)<errorInAllyCount(continuousAfter));
 assert.ok(withFood.rows.length===23&&withFood.rows.every(r=>r.valid));
 const fullRecoveryInputs=plan.actions.map(a=>ownUlt(a)?
   {...a,time:Math.max(a.time,comboRow.time+op.timingProfile.skillWindows.CS.dilation)}:a);
